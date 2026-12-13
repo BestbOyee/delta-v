@@ -43,7 +43,7 @@ const server = http.createServer((req, res) => {
     return;
   }
 
-  const relativePath = pathname === '/' ? 'newtab.html' : pathname.replace(/^\/+/, '');
+  const relativePath = pathname === '/' ? 'index.html' : pathname.replace(/^\/+/, '');
   const filePath = path.resolve(ROOT, relativePath);
 
   // Never serve files outside this project directory.
