@@ -1,0 +1,10 @@
+{
+  "name": "delta-v",
+  "version": "2.4.0",
+  "private": true,
+  "description": "Delta-V arcade space shooter",
+  "scripts": {
+    "dev": "node server.js",
+    "start": "node server.js"
+  }
+}

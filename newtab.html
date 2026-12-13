@@ -1,0 +1,252 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <title>Delta-V</title>
+    <link rel="stylesheet" href="styles.css" />
+
+</head>
+<body>
+
+  <!-- ── LAUNCHER ── -->
+  <div id="launcher-screen" class="screen">
+    <div class="stars"></div>
+    <div id="launcher-container">
+      <h1>Delta-V</h1>
+      <div class="menu-options">
+        <div style="display:flex;flex-direction:column;align-items:center;">
+          <span class="mode-label">GAME MODE</span>
+          <select id="gameModeSelect">
+            <option value="solo">Solo Flight</option>
+            <option value="coop">Co-Op Split-Screen</option>
+          </select>
+        </div>
+        <button class="btn btn-play" id="playBtn">Launch Game</button>
+        <button class="btn" id="settingsBtn">Settings</button>
+        <button class="btn btn-shop" id="shopBtn">Star Shop</button>
+        <button class="btn btn-achievements" id="achievementsBtn">Achievements</button>
+      </div>
+    </div>
+    <div class="launcher-footer">SYSTEM STATUS: READY // VERSION 2.4.0</div>
+  </div>
+
+  <!-- ── ACHIEVEMENTS MODAL ── -->
+  <div id="achievements-modal" class="hidden">
+    <div class="achievements-content">
+      <h2>🏆 Achievements</h2>
+      <div class="ach-stats-bar">
+        <div class="ach-stat">COMPLETED: <span id="ach-completed-count">0</span></div>
+        <div class="ach-stat">TOTAL: <span id="ach-total-count">0</span></div>
+        <div class="ach-stat">CLAIMED: <span id="ach-claimed-count">0</span></div>
+      </div>
+      <div class="ach-category-tabs" id="ach-cat-tabs"></div>
+      <div class="ach-list-container" id="ach-list"></div>
+      <div class="modal-actions">
+        <button class="btn btn-sm" id="closeAchievementsBtn" style="border-color: #ffaa00; color: #ffaa00;">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── SETTINGS ── -->
+  <div id="settings-modal" class="hidden">
+    <div class="modal-content">
+      <h2>Configuration</h2>
+
+      <div class="setting-row">
+        <label>
+          <span class="setting-label">SHIP THRUST</span>
+          <span class="setting-desc">Controls how fast your ship accelerates when thrusting forward</span>
+        </label>
+        <input type="range" id="thrustSlider" min="0.05" max="0.25" step="0.01" value="0.10">
+        <span class="value-display" id="thrustValue">0.10</span>
+      </div>
+
+      <div class="setting-row">
+        <label>
+          <span class="setting-label">ROTATION SPEED</span>
+          <span class="setting-desc">How quickly your ship turns left and right</span>
+        </label>
+        <input type="range" id="rotationSlider" min="0.03" max="0.15" step="0.005" value="0.075">
+        <span class="value-display" id="rotationValue">0.075</span>
+      </div>
+
+      <div class="setting-row">
+        <label>
+          <span class="setting-label">MAP SIZE</span>
+          <span class="setting-desc">Size of the playable area (width × height in pixels)</span>
+        </label>
+        <input type="range" id="mapSizeSlider" min="3000" max="10000" step="500" value="5000">
+        <span class="value-display" id="mapSizeValue">5000</span>
+      </div>
+
+      <div class="setting-row">
+        <label>
+          <span class="setting-label">NUMBER OF PLANETS</span>
+          <span class="setting-desc">Total obstacles scattered across the map</span>
+        </label>
+        <input type="range" id="planetsSlider" min="20" max="75" step="5" value="40">
+        <span class="value-display" id="planetsValue">40</span>
+      </div>
+
+      <div class="setting-row">
+        <label>
+          <span class="setting-label">SCREEN SHAKE</span>
+          <span class="setting-desc">Visual impact feedback during collisions and shots</span>
+        </label>
+        <input type="checkbox" id="screenShakeToggle" checked>
+      </div>
+
+      <div class="setting-row" style="flex-direction:column;align-items:flex-start;border-top:1px solid rgba(0,255,255,0.15);padding-top:18px;">
+        <span class="setting-label" style="margin-bottom:12px;">CONTROL BINDINGS <span style="font-weight:normal;color:rgba(0,255,255,0.4);font-size:9px;">— shown for the mode selected on the launcher</span></span>
+        <div id="controls-config" style="width:100%;"></div>
+      </div>
+
+      <div class="modal-actions">
+        <button class="btn btn-sm" id="closeSettingsBtn">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── PAUSE ── -->
+  <div id="pause-modal" class="hidden">
+    <div class="modal-content pause-content">
+      <h2>Simulation Paused</h2>
+      <p class="pause-copy">Flight controls suspended. Your run is waiting.</p>
+      <div class="pause-actions">
+        <button class="btn btn-sm" id="pauseResumeBtn">Resume</button>
+        <button class="btn btn-sm" id="pauseRestartBtn">Restart Run</button>
+        <button class="btn btn-sm" id="pauseQuitBtn">Quit to Launcher</button>
+      </div>
+      <div class="pause-hint">ESC / P — PAUSE</div>
+    </div>
+  </div>
+
+  <!-- ── WAVE UPGRADE ── -->
+  <div id="upgrade-modal" class="hidden">
+    <div class="upgrade-content">
+      <div class="upgrade-kicker">WAVE <span id="upgrade-wave">1</span> CLEARED</div>
+      <h2>Choose an Upgrade</h2>
+      <p class="upgrade-copy">Field modifications last until this run ends.</p>
+      <div id="upgrade-choices" class="upgrade-choices"></div>
+      <button class="upgrade-abandon" id="abandonRunBtn">Abandon Run</button>
+    </div>
+  </div>
+
+  <!-- ── GAME OVER ── -->
+  <div id="gameover-modal" class="hidden" style="position:fixed;top:0;left:0;width:100vw;height:100vh;background:transparent;z-index:110;display:flex;justify-content:center;align-items:center;pointer-events:none;">
+    <div class="modal-content" style="border-color:#ff0055;box-shadow:0 0 40px rgba(255,0,85,0.4);pointer-events:auto;background:rgba(10,5,5,0.85);">
+      <h2 style="color:#ff0055;text-shadow:0 0 15px #ff0055;border-bottom-color:rgba(255,0,85,0.2);">CRITICAL FAILURE</h2>
+      <div style="font-size:14px;letter-spacing:0.1em;color:#ff3377;margin-bottom:30px;line-height:1.4;">
+        HULL INTEGRITY: 0%<br>NAVIGATION SYSTEM: OFFLINE<br>MISSION TERMINATED.
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-sm" id="returnToMenuBtn" style="border-color:#ff0055;color:#ff0055;">Secure Mission Rewards</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── REWARD ── -->
+  <div id="reward-modal" class="screen hidden">
+    <div id="reward-container" style="border-color:#ff00ff;box-shadow:0 0 40px rgba(255,0,255,0.25);">
+      <h2 style="color:#ff00ff;text-shadow:0 0 15px #ff00ff;font-size:28px;margin-bottom:15px;letter-spacing:0.1em;">DATA CONVERSION COMPLETE</h2>
+      <p style="font-size:12px;color:rgba(255,0,255,0.6);letter-spacing:0.15em;">CONVERTING FLIGHT RECORDFILE INTEL...</p>
+      <div class="token-text" id="tokenDisplay">+0 TOKENS</div>
+      <p style="font-size:11px;color:rgba(0,255,255,0.5);margin-bottom:30px;letter-spacing:0.05em;">EXCHANGED AT STANDARD 1:1 INTEL RATIO</p>
+      <button class="btn" id="claimAndExitBtn" style="border-color:#ff00ff;color:#ff00ff;">Return to Launcher</button>
+    </div>
+  </div>
+
+  <!-- ── STAR SHOP ── -->
+  <div id="shop-screen" class="screen hidden">
+    <div class="stars"></div>
+    <div id="shop-outer">
+      <div id="shop-header">
+        <div id="shop-title">⭐ Star Shop</div>
+        <div id="shop-vault-info">
+          <div class="vault-label">Vault Balance</div>
+          <div id="shopTokenVault">0 Tokens</div>
+        </div>
+      </div>
+
+      <div id="shop-tabs">
+        <button class="shop-tab active" data-tab="ships">🚀 Hangar</button>
+        <button class="shop-tab" data-tab="powerups">⚡ Powerups</button>
+        <button class="shop-tab" data-tab="cosmetics">🎨 Aesthetics</button>
+      </div>
+
+      <div id="shop-content">
+        <div id="tab-ships" class="tab-panel active">
+          <div class="ships-grid" id="ships-grid"></div>
+        </div>
+        <div id="tab-powerups" class="tab-panel">
+          <div class="powerups-grid" id="powerups-grid"></div>
+        </div>
+        <div id="tab-cosmetics" class="tab-panel">
+          <div class="cosmetics-section">
+            <div class="cosmetics-section-title">⚙ Engine Trail Modifications</div>
+            <div class="cosmetics-grid" id="trails-grid"></div>
+          </div>
+          <div class="cosmetics-section">
+            <div class="cosmetics-section-title">🛸 Hull Aesthetic Overlays</div>
+            <div class="cosmetics-grid" id="hulls-grid"></div>
+          </div>
+        </div>
+      </div>
+
+      <div id="shop-footer">
+        <button class="btn btn-sm btn-shop" id="closeShopBtn">Exit Marketplace</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── CANVAS ── -->
+  <canvas id="gameCanvas"></canvas>
+
+  <!-- ── HUD ── -->
+  <div id="hud" class="hidden">
+    <div class="hud-block"><span class="hud-label">SCORE</span><span class="hud-value" id="score">0</span></div>
+    <div class="hud-block"><span class="hud-label">WAVE</span><span class="hud-value" id="wave">1</span></div>
+    <div class="hud-block"><span class="hud-label">HOSTILES</span><span class="hud-value" id="hostiles">0</span></div>
+    <div class="hud-block"><span class="hud-label">LIVES</span><span class="hud-value" id="lives" style="color:#ff5555;text-shadow:0 0 10px #ff5555">3</span></div>
+    <div class="hud-block"><span class="hud-label">VELOCITY</span><span class="hud-value" id="vel">0.0</span></div>
+    <div class="hud-block"><span class="hud-label">POSITION</span><span class="hud-value" id="pos">1000 , 1000</span></div>
+    <div class="hud-block"><span class="hud-label">WEAPON</span><span class="hud-value magenta" id="weaponLabel">RAILGUN</span></div>
+  </div>
+
+  <!-- Boss health HUD -->
+  <div id="boss-hud" class="hidden">
+    <div class="boss-name">DREADNOUGHT</div>
+    <div class="boss-bar"><div id="boss-bar-fill"></div></div>
+  </div>
+
+  <!-- Powerup slots HUD -->
+  <div id="powerup-hud" class="hidden">
+    <div class="pu-slot empty-pu" id="puSlot0"><span class="pu-icon" id="puIcon0">—</span><span class="pu-key">1</span></div>
+    <div class="pu-slot empty-pu" id="puSlot1"><span class="pu-icon" id="puIcon1">—</span><span class="pu-key">2</span></div>
+    <div class="pu-slot empty-pu" id="puSlot2"><span class="pu-icon" id="puIcon2">—</span><span class="pu-key">3</span></div>
+  </div>
+
+  <div id="controls" class="hidden">
+    <span>W / ↑ &nbsp; THRUST</span>
+    <span>A / ← &nbsp; ROTATE LEFT</span>
+    <span>D / → &nbsp; ROTATE RIGHT</span>
+    <span>SPACE &nbsp; FIRE</span>
+    <span>1 / 2 / 3 &nbsp; USE POWERUP</span>
+    <span>ESC / P &nbsp; PAUSE</span>
+  </div>
+
+  <div id="shop-toast"></div>
+
+  <!-- Achievement unlock popup -->
+  <div id="ach-popup">
+    <span class="ach-pop-icon" id="ach-pop-icon">🏆</span>
+    <div class="ach-pop-info">
+      <span class="ach-pop-label">Achievement Unlocked</span>
+      <span class="ach-pop-name" id="ach-pop-name">—</span>
+      <span class="ach-pop-reward" id="ach-pop-reward">—</span>
+    </div>
+  </div>
+
+  <script src="game.js"></script>
+</body>
+</html>
