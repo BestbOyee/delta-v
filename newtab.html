@@ -26,6 +26,11 @@
         <button class="btn btn-shop" id="shopBtn">Star Shop</button>
         <button class="btn btn-achievements" id="achievementsBtn">Achievements</button>
       </div>
+      <div id="launcher-records">
+        <div class="record"><span class="record-label">Best Wave</span><span class="record-value" id="record-best-wave">0</span></div>
+        <div class="record"><span class="record-label">Best Score</span><span class="record-value" id="record-best-score">0</span></div>
+        <div class="record"><span class="record-label">Total Kills</span><span class="record-value" id="record-total-kills">0</span></div>
+      </div>
     </div>
     <div class="launcher-footer">SYSTEM STATUS: READY // VERSION 2.4.0</div>
   </div>
@@ -136,11 +141,56 @@
   <div id="gameover-modal" class="hidden" style="position:fixed;top:0;left:0;width:100vw;height:100vh;background:transparent;z-index:110;display:flex;justify-content:center;align-items:center;pointer-events:none;">
     <div class="modal-content" style="border-color:#ff0055;box-shadow:0 0 40px rgba(255,0,85,0.4);pointer-events:auto;background:rgba(10,5,5,0.85);">
       <h2 style="color:#ff0055;text-shadow:0 0 15px #ff0055;border-bottom-color:rgba(255,0,85,0.2);">CRITICAL FAILURE</h2>
-      <div style="font-size:14px;letter-spacing:0.1em;color:#ff3377;margin-bottom:30px;line-height:1.4;">
-        HULL INTEGRITY: 0%<br>NAVIGATION SYSTEM: OFFLINE<br>MISSION TERMINATED.
+      <div class="run-summary">
+        <div class="summary-stat"><span class="summary-label">Waves Survived</span><span class="summary-value" data-summary="waves">0</span><span class="summary-badge hidden" data-summary="wave-badge">New Best</span></div>
+        <div class="summary-stat"><span class="summary-label">Kills</span><span class="summary-value" data-summary="kills">0</span></div>
+        <div class="summary-stat"><span class="summary-label">Accuracy</span><span class="summary-value" data-summary="accuracy">—</span></div>
+        <div class="summary-stat"><span class="summary-label">Score</span><span class="summary-value" data-summary="score">0</span><span class="summary-badge hidden" data-summary="score-badge">New Best</span></div>
+      </div>
+      <div class="kill-breakdown">
+        <span class="kill-title">Hostiles Destroyed</span>
+        <div class="kill-chips">
+          <span class="kill-chip">Chaser <b data-kill="chaser">0</b></span>
+          <span class="kill-chip">Lancer <b data-kill="lancer">0</b></span>
+          <span class="kill-chip">Splitter <b data-kill="splitter">0</b></span>
+          <span class="kill-chip">Shard <b data-kill="shard">0</b></span>
+          <span class="kill-chip">Boss <b data-kill="boss">0</b></span>
+        </div>
+      </div>
+      <div style="font-size:11px;letter-spacing:0.1em;color:rgba(255,51,119,0.55);margin-bottom:30px;line-height:1.5;text-transform:uppercase;">
+        HULL INTEGRITY: 0% · NAVIGATION SYSTEM: OFFLINE<br>MISSION TERMINATED.
       </div>
       <div class="modal-actions">
         <button class="btn btn-sm" id="returnToMenuBtn" style="border-color:#ff0055;color:#ff0055;">Secure Mission Rewards</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── QUIT SUMMARY ── -->
+  <div id="quit-summary-modal" class="hidden" style="position:fixed;top:0;left:0;width:100vw;height:100vh;background:rgba(0,0,0,0.55);z-index:110;display:flex;justify-content:center;align-items:center;pointer-events:none;">
+    <div class="modal-content" style="border-color:#ffaa00;box-shadow:0 0 40px rgba(255,170,0,0.35);pointer-events:auto;background:rgba(10,8,2,0.9);">
+      <h2 style="color:#ffaa00;text-shadow:0 0 15px #ffaa00;border-bottom-color:rgba(255,170,0,0.2);">RUN ABANDONED</h2>
+      <div class="run-summary">
+        <div class="summary-stat"><span class="summary-label">Waves Survived</span><span class="summary-value" data-summary="waves">0</span><span class="summary-badge hidden" data-summary="wave-badge">New Best</span></div>
+        <div class="summary-stat"><span class="summary-label">Kills</span><span class="summary-value" data-summary="kills">0</span></div>
+        <div class="summary-stat"><span class="summary-label">Accuracy</span><span class="summary-value" data-summary="accuracy">—</span></div>
+        <div class="summary-stat"><span class="summary-label">Score</span><span class="summary-value" data-summary="score">0</span><span class="summary-badge hidden" data-summary="score-badge">New Best</span></div>
+      </div>
+      <div class="kill-breakdown">
+        <span class="kill-title">Hostiles Destroyed</span>
+        <div class="kill-chips">
+          <span class="kill-chip">Chaser <b data-kill="chaser">0</b></span>
+          <span class="kill-chip">Lancer <b data-kill="lancer">0</b></span>
+          <span class="kill-chip">Splitter <b data-kill="splitter">0</b></span>
+          <span class="kill-chip">Shard <b data-kill="shard">0</b></span>
+          <span class="kill-chip">Boss <b data-kill="boss">0</b></span>
+        </div>
+      </div>
+      <div style="font-size:11px;letter-spacing:0.1em;color:rgba(255,170,0,0.55);margin-bottom:30px;line-height:1.5;text-transform:uppercase;">
+        RUN TERMINATED BY PILOT · FLIGHT RECORD ARCHIVED
+      </div>
+      <div class="modal-actions">
+        <button class="btn btn-sm" id="quitSummaryReturnBtn" style="border-color:#ffaa00;color:#ffaa00;">Return to Launcher</button>
       </div>
     </div>
   </div>
@@ -213,9 +263,15 @@
     <div class="hud-block"><span class="hud-label">WEAPON</span><span class="hud-value magenta" id="weaponLabel">RAILGUN</span></div>
   </div>
 
+  <!-- Wave modifier banner -->
+  <div id="wave-modifier" class="hidden">
+    <span class="wm-title" id="wave-modifier-name">CLEAR SPACE</span>
+    <span class="wm-desc" id="wave-modifier-desc"></span>
+  </div>
+
   <!-- Boss health HUD -->
   <div id="boss-hud" class="hidden">
-    <div class="boss-name">DREADNOUGHT</div>
+    <div class="boss-name" id="boss-name">DREADNOUGHT</div>
     <div class="boss-bar"><div id="boss-bar-fill"></div></div>
   </div>
 

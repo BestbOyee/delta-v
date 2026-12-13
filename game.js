@@ -557,6 +557,8 @@ let userProfile = {
   totalRuns: 0,
   settingsChanged: {},
   apexKills: 0,
+  bestScore: 0,
+  bestWave: 0,
 };
 
 function loadProfile() {
@@ -572,6 +574,8 @@ function loadProfile() {
   if (typeof userProfile.totalDistance !== 'number') userProfile.totalDistance = 0;
   if (typeof userProfile.totalRuns !== 'number') userProfile.totalRuns = 0;
   if (typeof userProfile.apexKills !== 'number') userProfile.apexKills = 0;
+  if (typeof userProfile.bestScore !== 'number') userProfile.bestScore = 0;
+  if (typeof userProfile.bestWave !== 'number') userProfile.bestWave = 0;
 }
 
 function saveProfile() {
@@ -632,6 +636,8 @@ let curVel = 0;
 
 // Run tracking
 let runKills = 0, runShotsFired = 0, runShotsHit = 0, runElapsedMs = 0, runFrameCount = 0;
+let runKillsByType = createEmptyKillBreakdown();
+function createEmptyKillBreakdown() { return { chaser: 0, lancer: 0, splitter: 0, shard: 0, boss: 0 }; }
 let runDamageTaken = 0, runPowerupsUsed = 0, runShipId = 'apex', sessionRuns = 0;
 let recentKillTimes = [], consecutiveHitsNoMiss = 0, killsWithoutDamage = 0;
 let runMineKills = 0, runCorvetteShots = 0, corvetteFireStartTime = 0, lastCorvetteFireFrame = -999;
@@ -673,6 +679,7 @@ let runUpgrades = createDefaultUpgrades();
 let wardenRegenTimer = 0;
 let leechKillCount = 0;
 let scrapPickups = [];  // Vulture scrap
+let eliteDrops = [];    // Guaranteed elite reward caches
 let scrapCollected = 0;
 let turrets = [];       // Architect turrets
 let turretBullets = [];  // Bullets fired by turrets
@@ -759,6 +766,18 @@ const ENEMY_TYPES = {
   boss: { radius: 52, hp: 1, score: 1500, thrust: 0.04, drag: 0.99, speedLimit: 2.2, color: '#ff0055' },
 };
 
+// Each non-boss wave from wave 3 onward can roll one of these anomalies.
+const WAVE_MODIFIERS = [
+  { id: 'none', name: 'CLEAR SPACE', desc: 'No anomalies detected', color: '#00ffcc', spawnMult: 1, hpBonus: 0, speedMult: 1, scoreMult: 1 },
+  { id: 'armored', name: 'ARMORED COLUMN', desc: 'Enemies +1 HP · +25% score', color: '#66ccff', spawnMult: 1, hpBonus: 1, speedMult: 1, scoreMult: 1.25 },
+  { id: 'swift', name: 'ION STORM', desc: 'Enemies 18% faster · +15% score', color: '#ffaa33', spawnMult: 1, hpBonus: 0, speedMult: 1.18, scoreMult: 1.15 },
+  { id: 'swarm', name: 'SWARM SURGE', desc: 'Extra hostiles · faster spawns · +20% score', color: '#ff66cc', spawnMult: 0.7, hpBonus: 0, speedMult: 1, scoreMult: 1.2 },
+  { id: 'volatile', name: 'VOLATILE CORES', desc: 'Enemies burst into shrapnel on death · +30% score', color: '#ff5566', spawnMult: 1, hpBonus: 0, speedMult: 1, scoreMult: 1.3 },
+];
+let waveModifier = WAVE_MODIFIERS[0];
+let waveEliteCount = 0;
+const MAX_ELITES_PER_WAVE = 2;
+
 function shuffleArray(items) {
   for (let i = items.length - 1; i > 0; i--) {
     const j = Math.floor(Math.random() * (i + 1));
@@ -793,26 +812,33 @@ function spawnEnemy(type, spawnX, spawnY) {
   const spec = ENEMY_TYPES[type] || ENEMY_TYPES.chaser;
   const point = (spawnX === undefined) ? findEnemySpawnPoint() : { x: spawnX, y: spawnY };
   const isBoss = type === 'boss';
-  const hp = isBoss ? 24 + waveNumber * 3 : spec.hp;
+  const mod = waveModifier;
+  const canBeElite = !isBoss && type !== 'shard' && waveNumber >= 3 && waveEliteCount < MAX_ELITES_PER_WAVE;
+  const isElite = canBeElite && Math.random() < Math.min(0.22, 0.04 + waveNumber * 0.015);
+  let hp = isBoss ? 24 + waveNumber * 3 : spec.hp + mod.hpBonus;
+  if (isElite) { hp = Math.ceil(hp * 2.5); waveEliteCount++; }
 
   const enemy = {
     id: nextEnemyId++,
     type,
     isBoss,
+    isElite,
+    volatile: !isBoss && type !== 'shard' && mod.id === 'volatile',
+    enraged: false,
     x: point.x,
     y: point.y,
     vx: 0,
     vy: 0,
     angle: Math.random() * Math.PI * 2,
-    radius: spec.radius,
+    radius: spec.radius * (isElite ? 1.15 : 1),
     hp,
     maxHp: hp,
-    thrust: spec.thrust,
+    thrust: spec.thrust * mod.speedMult,
     drag: spec.drag,
-    speedLimit: spec.speedLimit || ENEMY_SPEED_LIMIT,
+    speedLimit: (spec.speedLimit || ENEMY_SPEED_LIMIT) * mod.speedMult,
     detectionRange: ship.detectionRange,
     color: spec.color,
-    score: spec.score,
+    score: Math.round(spec.score * mod.scoreMult * (isElite ? 3 : 1)),
     fireTimer: isBoss ? 90 : (type === 'lancer' ? 70 + Math.random() * 50 : 0),
     aimTimer: 0,
     addTimer: isBoss ? 240 : 0,
@@ -845,7 +871,7 @@ function fireAimedEnemyShot(e, target, count, spread) {
       e.x + Math.cos(angle) * (e.radius + 6),
       e.y + Math.sin(angle) * (e.radius + 6),
       angle,
-      e.isBoss ? 4.5 : 5.5,
+      e.isBoss ? (e.enraged ? 5.0 : 4.5) : 5.5,
       1,
       e.color,
       e.isBoss ? 7 : 5
@@ -858,7 +884,7 @@ function fireBossBurst(e, target) {
     const count = 14;
     for (let i = 0; i < count; i++) {
       const angle = (i / count) * Math.PI * 2 + e.angle;
-      spawnEnemyBullet(e.x + Math.cos(angle) * (e.radius + 8), e.y + Math.sin(angle) * (e.radius + 8), angle, 4.2, 1, '#ff3366', 7);
+      spawnEnemyBullet(e.x + Math.cos(angle) * (e.radius + 8), e.y + Math.sin(angle) * (e.radius + 8), angle, e.enraged ? 5.0 : 4.2, 1, e.enraged ? '#ff8800' : '#ff3366', 7);
     }
   } else {
     fireAimedEnemyShot(e, target, 3, 0.16);
@@ -887,7 +913,7 @@ function buildWaveQueue(n) {
     return shuffleArray(queue);
   }
 
-  const chasers = 2 + Math.ceil(n * 1.4);
+  const chasers = 2 + Math.ceil(n * 1.4) + (waveModifier.id === 'swarm' ? 3 : 0);
   const lancers = n >= 2 ? Math.min(5, Math.floor(n / 2)) : 0;
   const splitters = n >= 3 ? Math.min(4, Math.floor(n / 3)) : 0;
   for (let i = 0; i < chasers; i++) queue.push('chaser');
@@ -896,8 +922,34 @@ function buildWaveQueue(n) {
   return shuffleArray(queue).slice(0, 22);
 }
 
+function applyWaveModifier(n) {
+  if (n < 3 || n % 5 === 0) {
+    waveModifier = WAVE_MODIFIERS[0];
+  } else {
+    const pool = WAVE_MODIFIERS.filter(m => m.id !== 'none');
+    waveModifier = Math.random() < 0.25 ? WAVE_MODIFIERS[0] : pool[Math.floor(Math.random() * pool.length)];
+  }
+  waveEliteCount = 0;
+  renderWaveModifierHud();
+}
+
+function renderWaveModifierHud() {
+  if (waveModifier.id === 'none') {
+    waveModifierEl.classList.add('hidden');
+    return;
+  }
+  waveModifierEl.classList.remove('hidden');
+  waveModifierEl.style.borderColor = `${waveModifier.color}66`;
+  waveModifierEl.style.boxShadow = `0 0 20px ${waveModifier.color}22`;
+  waveModifierNameEl.textContent = waveModifier.name;
+  waveModifierNameEl.style.color = waveModifier.color;
+  waveModifierNameEl.style.textShadow = `0 0 12px ${waveModifier.color}`;
+  waveModifierDescEl.textContent = waveModifier.desc;
+}
+
 function startWave(n) {
   waveNumber = n;
+  applyWaveModifier(n);
   waveState = 'active';
   waveSpawnQueue = buildWaveQueue(n);
   waveSpawnTimer = 24;
@@ -909,7 +961,8 @@ function startWave(n) {
     spawnEnemy('boss');
     showToast(`WAVE ${n} — DREADNOUGHT`);
   } else {
-    showToast(`WAVE ${n} — ${waveSpawnQueue.length} HOSTILES`);
+    const modLabel = waveModifier.id === 'none' ? '' : ` — ${waveModifier.name}`;
+    showToast(`WAVE ${n}${modLabel} — ${waveSpawnQueue.length} HOSTILES`);
   }
 }
 
@@ -925,7 +978,8 @@ function updateWaveDirector() {
     waveSpawnTimer--;
     if (waveSpawnTimer <= 0) {
       spawnEnemy(waveSpawnQueue.shift());
-      waveSpawnTimer = Math.max(30, 70 - waveNumber * 3);
+      const baseInterval = Math.max(30, 70 - waveNumber * 3);
+      waveSpawnTimer = Math.max(18, Math.round(baseInterval * waveModifier.spawnMult));
     }
   }
 
@@ -1225,6 +1279,14 @@ const upgradeChoices = document.getElementById('upgrade-choices');
 const upgradeWaveLabel = document.getElementById('upgrade-wave');
 const bossHud = document.getElementById('boss-hud');
 const bossBarFill = document.getElementById('boss-bar-fill');
+const bossNameEl = document.getElementById('boss-name');
+const waveModifierEl = document.getElementById('wave-modifier');
+const waveModifierNameEl = document.getElementById('wave-modifier-name');
+const waveModifierDescEl = document.getElementById('wave-modifier-desc');
+const quitSummaryModal = document.getElementById('quit-summary-modal');
+const recordBestWaveEl = document.getElementById('record-best-wave');
+const recordBestScoreEl = document.getElementById('record-best-score');
+const recordTotalKillsEl = document.getElementById('record-total-kills');
 
 document.getElementById('playBtn').addEventListener('click', startGame);
 document.getElementById('settingsBtn').addEventListener('click', () => { settingsModal.classList.remove('hidden'); userProfile.settingsChanged._opened = true; saveProfile(); renderControlsConfig(); });
@@ -1234,11 +1296,12 @@ document.getElementById('closeAchievementsBtn').addEventListener('click', () => 
 document.getElementById('shopBtn').addEventListener('click', openShop);
 document.getElementById('closeShopBtn').addEventListener('click', closeShop);
 document.getElementById('returnToMenuBtn').addEventListener('click', () => { gameOverModal.classList.add('hidden'); tokenDisplay.innerText = `+${score} TOKENS`; rewardModal.classList.remove('hidden'); });
-document.getElementById('claimAndExitBtn').addEventListener('click', () => { userProfile.tokens += score; saveProfile(); rewardModal.classList.add('hidden'); launcherScreen.classList.remove('hidden'); checkAch('getting_started'); checkAch('tycoon'); checkAch('completionist'); updateAchBadge(); });
+document.getElementById('claimAndExitBtn').addEventListener('click', () => { userProfile.tokens += score; saveProfile(); rewardModal.classList.add('hidden'); launcherScreen.classList.remove('hidden'); checkAch('getting_started'); checkAch('tycoon'); checkAch('completionist'); updateAchBadge(); renderLauncherRecords(); });
 
 document.getElementById('pauseResumeBtn').addEventListener('click', () => { document.activeElement.blur(); setPaused(false); });
 document.getElementById('pauseRestartBtn').addEventListener('click', () => { document.activeElement.blur(); setPaused(false); startGame(); });
-document.getElementById('pauseQuitBtn').addEventListener('click', () => { document.activeElement.blur(); quitToLauncher(); });
+document.getElementById('pauseQuitBtn').addEventListener('click', () => { document.activeElement.blur(); showQuitSummary(); });
+document.getElementById('quitSummaryReturnBtn').addEventListener('click', () => { document.activeElement.blur(); quitToLauncher(); });
 document.getElementById('abandonRunBtn').addEventListener('click', () => { document.activeElement.blur(); quitToLauncher(); });
 
 ['thrustSlider', 'rotationSlider', 'mapSizeSlider', 'planetsSlider', 'screenShakeToggle'].forEach(id => {
@@ -1257,6 +1320,7 @@ function startGame() {
   accumulator = 0;
   pauseModal.classList.add('hidden');
   upgradeModal.classList.add('hidden');
+  quitSummaryModal.classList.add('hidden');
   bossHud.classList.add('hidden');
 
   WORLD_W = gameSettings.mapSize; WORLD_H = gameSettings.mapSize;
@@ -1273,6 +1337,7 @@ function startGame() {
   runKills = 0; runShotsFired = 0; runShotsHit = 0; runElapsedMs = 0;
   runFrameCount = 0; runDamageTaken = 0; runPowerupsUsed = 0;
   runUpgrades = createDefaultUpgrades();
+  runKillsByType = createEmptyKillBreakdown();
   runShipId = userProfile.equippedShip;
   recentKillTimes = []; consecutiveHitsNoMiss = 0; killsWithoutDamage = 0;
   maxVelocityThisRun = 0; cornersVisited = new Set();
@@ -1289,6 +1354,7 @@ function startGame() {
   // New ship state reset
   wardenRegenTimer = 0; leechKillCount = 0;
   scrapPickups = []; scrapCollected = 0;
+  eliteDrops = [];
   turrets = []; turretBullets = [];
   decoys = []; decoyInternalCooldown = 0;
   gravityWells = [];
@@ -1297,10 +1363,14 @@ function startGame() {
   enemyBullets.length = 0;
   waveNumber = 1;
   waveState = 'idle';
+  waveModifier = WAVE_MODIFIERS[0];
+  waveEliteCount = 0;
   waveSpawnQueue = [];
   waveSpawnTimer = 0;
   waveClearTimer = 0;
   nextEnemyId = 1;
+  bossHud.classList.remove('enraged');
+  renderWaveModifierHud();
 
   launcherScreen.classList.add('hidden'); rewardModal.classList.add('hidden');
   gameHud.classList.remove('hidden'); gameControlsUI.classList.remove('hidden'); powerupHud.classList.remove('hidden');
@@ -1422,6 +1492,7 @@ function gameOver() {
   isChoosingUpgrade = false;
   waveState = 'idle';
   waveSpawnQueue = [];
+  const records = updateRunRecords();
   userProfile.totalRuns++; userProfile.totalDeaths++; sessionRuns++;
   saveProfile();
   checkAch('learning_experience');
@@ -1429,10 +1500,65 @@ function gameOver() {
   screenShake = 0;
   for (const k in keys) delete keys[k];
   bullets.length = 0; enemies.length = 0; enemyBullets.length = 0; trail.length = 0; trail2.length = 0;
-  turrets = []; turretBullets = []; decoys = []; gravityWells = []; scrapPickups = [];
+  turrets = []; turretBullets = []; decoys = []; gravityWells = []; scrapPickups = []; eliteDrops = [];
   pauseModal.classList.add('hidden'); upgradeModal.classList.add('hidden'); bossHud.classList.add('hidden');
   gameHud.classList.add('hidden'); gameControlsUI.classList.add('hidden'); powerupHud.classList.add('hidden');
+
+  populateRunSummary(gameOverModal, records);
   gameOverModal.classList.remove('hidden');
+}
+
+function updateRunRecords() {
+  const cleared = Math.max(0, waveNumber - 1);
+  const result = { newBestWave: false, newBestScore: false };
+  if (cleared > userProfile.bestWave) { userProfile.bestWave = cleared; result.newBestWave = true; }
+  if (score > userProfile.bestScore) { userProfile.bestScore = score; result.newBestScore = true; }
+  return result;
+}
+
+function populateRunSummary(root, records = {}) {
+  const set = (key, value) => {
+    const el = root.querySelector(`[data-summary="${key}"]`);
+    if (el) el.textContent = value;
+  };
+  set('waves', Math.max(0, waveNumber - 1));
+  set('kills', runKills);
+  set('accuracy', runShotsFired > 0
+    ? `${Math.min(100, Math.round((runShotsHit / runShotsFired) * 100))}%`
+    : '—');
+  set('score', score);
+
+  for (const type of ['chaser', 'lancer', 'splitter', 'shard', 'boss']) {
+    const el = root.querySelector(`[data-kill="${type}"]`);
+    if (el) el.textContent = runKillsByType[type] || 0;
+  }
+
+  const waveBadge = root.querySelector('[data-summary="wave-badge"]');
+  const scoreBadge = root.querySelector('[data-summary="score-badge"]');
+  if (waveBadge) waveBadge.classList.toggle('hidden', !records.newBestWave);
+  if (scoreBadge) scoreBadge.classList.toggle('hidden', !records.newBestScore);
+}
+
+function showQuitSummary() {
+  isPlaying = false;
+  isPaused = false;
+  isChoosingUpgrade = false;
+  waveState = 'idle';
+  waveSpawnQueue = [];
+  enemyBullets.length = 0;
+  screenShake = 0;
+  for (const k in keys) delete keys[k];
+  pauseModal.classList.add('hidden');
+  upgradeModal.classList.add('hidden');
+  gameHud.classList.add('hidden');
+  gameControlsUI.classList.add('hidden');
+  powerupHud.classList.add('hidden');
+  bossHud.classList.add('hidden');
+  waveModifierEl.classList.add('hidden');
+  const records = updateRunRecords();
+  populateRunSummary(quitSummaryModal, records);
+  quitSummaryModal.classList.remove('hidden');
+  saveProfile();
 }
 
 function setPaused(paused) {
@@ -1459,12 +1585,16 @@ function quitToLauncher() {
   pauseModal.classList.add('hidden');
   upgradeModal.classList.add('hidden');
   gameOverModal.classList.add('hidden');
+  quitSummaryModal.classList.add('hidden');
   rewardModal.classList.add('hidden');
   gameHud.classList.add('hidden');
   gameControlsUI.classList.add('hidden');
   powerupHud.classList.add('hidden');
   bossHud.classList.add('hidden');
+  bossHud.classList.remove('enraged');
+  waveModifierEl.classList.add('hidden');
   launcherScreen.classList.remove('hidden');
+  renderLauncherRecords();
   for (const k in keys) delete keys[k];
   saveProfile();
 }
@@ -1592,7 +1722,13 @@ function updateAchBadge() {
     badge.textContent = count;
   } else { if (badge) badge.remove(); }
 }
+function renderLauncherRecords() {
+  recordBestWaveEl.textContent = userProfile.bestWave;
+  recordBestScoreEl.textContent = userProfile.bestScore;
+  recordTotalKillsEl.textContent = userProfile.totalKills;
+}
 updateAchBadge();
+renderLauncherRecords();
 
 
 // ══════════════════════════════════════════
@@ -1673,11 +1809,60 @@ function applyGravity(obj) {
 
 
 // ══════════════════════════════════════════
+//  ELITE REWARD DROPS
+// ══════════════════════════════════════════
+function spawnEliteDrop(x, y) {
+  const roll = Math.random();
+  let type;
+  if (shieldActive) type = roll < 0.55 ? 'life' : 'score';
+  else type = roll < 0.35 ? 'life' : (roll < 0.7 ? 'shield' : 'score');
+  const color = type === 'life' ? '#ff5566' : (type === 'shield' ? '#66ccff' : '#ffd700');
+
+  let px = Math.max(30, Math.min(WORLD_W - 30, x));
+  let py = Math.max(30, Math.min(WORLD_H - 30, y));
+  if (isInsidePlanet(px, py, 24)) {
+    for (let i = 0; i < 8; i++) {
+      const a = (i / 8) * Math.PI * 2;
+      const tx = px + Math.cos(a) * 90, ty = py + Math.sin(a) * 90;
+      if (!isInsidePlanet(tx, ty, 24)) { px = tx; py = ty; break; }
+    }
+  }
+
+  eliteDrops.push({ x: px, y: py, type, color, life: 900, pulse: 0 });
+  showToast('ELITE CACHE DROPPED');
+}
+
+function collectEliteDrop(d) {
+  if (d.type === 'life') {
+    currentLives = Math.min(99, currentLives + 1);
+    updateLivesHUD();
+    showToast('ELITE CACHE — +1 LIFE');
+  } else if (d.type === 'shield') {
+    shieldActive = true;
+    showToast('ELITE CACHE — SHIELD ONLINE');
+  } else {
+    const gain = Math.round((500 + waveNumber * 50) * runUpgrades.scoreMult);
+    score += gain;
+    showToast(`ELITE CACHE — +${gain} SCORE`);
+  }
+  spawnHitSpark(d.x, d.y, d.color);
+  if (gameSettings.screenShakeEnabled) screenShake = Math.max(screenShake, 8);
+}
+
+
+// ══════════════════════════════════════════
 //  HANDLE ENEMY KILL (centralized)
 // ══════════════════════════════════════════
 function handleEnemyKill(e, b) {
   spawnExplosion(e.x, e.y, e.color || '#ff3366');
+  if (e.isElite) spawnEliteDrop(e.x, e.y);
   if (e.type === 'splitter') spawnSplitterShards(e);
+  if (e.volatile) {
+    for (let i = 0; i < 4; i++) {
+      const a = (i / 4) * Math.PI * 2 + Math.random() * 0.4;
+      spawnEnemyBullet(e.x, e.y, a, 3.4, 1, '#ff5566', 5);
+    }
+  }
   if (e.isBoss) {
     enemyBullets.length = 0;
     showToast('DREADNOUGHT DESTROYED');
@@ -1688,7 +1873,9 @@ function handleEnemyKill(e, b) {
     ? Math.floor(Math.hypot(killer.vx, killer.vy) * 20)
     : (e.score || 100);
   score += Math.round(baseScore * runUpgrades.scoreMult);
-  runKills++; consecutiveHitsNoMiss++; killsWithoutDamage++;
+  runKills++;
+  if (runKillsByType[e.type] !== undefined) runKillsByType[e.type]++;
+  consecutiveHitsNoMiss++; killsWithoutDamage++;
   userProfile.totalKills++; recentKillTimes.push(Date.now());
 
   if (runShipId === 'apex') { userProfile.apexKills++; checkAch('railgun_master'); }
@@ -1947,7 +2134,14 @@ function update() {
 
     if (e.isBoss) {
       e.angle = Math.atan2(tdy, tdx);
-      const bossAccel = 0.04 * stasisMult;
+      if (!e.enraged && e.hp <= e.maxHp * 0.35) {
+        e.enraged = true;
+        e.fireTimer = Math.min(e.fireTimer, 45);
+        e.addTimer = Math.min(e.addTimer, 120);
+        if (gameSettings.screenShakeEnabled) screenShake = 30;
+        showToast('DREADNOUGHT ENRAGED');
+      }
+      const bossAccel = (e.enraged ? 0.055 : 0.04) * stasisMult;
       if (tdist > 430) { e.vx += nx * bossAccel; e.vy += ny * bossAccel; }
       else if (tdist < 300) { e.vx -= nx * bossAccel; e.vy -= ny * bossAccel; }
       else { e.vx += -ny * bossAccel * e.strafeDir; e.vy += nx * bossAccel * e.strafeDir; }
@@ -1955,12 +2149,12 @@ function update() {
       e.fireTimer--;
       if (e.fireTimer <= 0) {
         fireBossBurst(e, { x: targetX, y: targetY });
-        e.fireTimer = (e.hp < e.maxHp * 0.35) ? 65 : 100;
+        e.fireTimer = e.enraged ? 55 : 100;
       }
 
       e.addTimer--;
       if (e.addTimer <= 0) {
-        e.addTimer = 300;
+        e.addTimer = e.enraged ? 210 : 300;
         if (enemies.length < MAX_ENEMIES) {
           const ax = Math.max(20, Math.min(WORLD_W - 20, e.x + (Math.random() - 0.5) * 160));
           const ay = Math.max(20, Math.min(WORLD_H - 20, e.y + (Math.random() - 0.5) * 160));
@@ -2318,6 +2512,18 @@ function update() {
     }
   }
 
+  // ── Elite reward drop collection ──
+  for (let i = eliteDrops.length - 1; i >= 0; i--) {
+    const d = eliteDrops[i];
+    d.pulse = (d.pulse + 0.08) % (Math.PI * 2);
+    d.life--;
+    if (d.life <= 0) { eliteDrops.splice(i, 1); continue; }
+    const grabRadius = ship.radius + 20 * runUpgrades.pickupRadiusMult;
+    const gotIt = Math.hypot(ship.x - d.x, ship.y - d.y) < grabRadius ||
+      (coopMode && ship2Active && Math.hypot(ship2.x - d.x, ship2.y - d.y) < ship2.radius + 20 * runUpgrades.pickupRadiusMult);
+    if (gotIt) { collectEliteDrop(d); eliteDrops.splice(i, 1); }
+  }
+
   // ── Pickup collection ──
   for (let i = mapPickups.length - 1; i >= 0; i--) {
     const pk = mapPickups[i]; pk.pulse = (pk.pulse + 0.06) % (Math.PI * 2);
@@ -2345,6 +2551,8 @@ function update() {
   const boss = enemies.find(e => e.isBoss);
   if (boss) {
     bossHud.classList.remove('hidden');
+    bossHud.classList.toggle('enraged', !!boss.enraged);
+    bossNameEl.textContent = boss.enraged ? 'DREADNOUGHT — ENRAGED' : 'DREADNOUGHT';
     bossBarFill.style.width = `${Math.max(0, (boss.hp / boss.maxHp) * 100)}%`;
   } else {
     bossHud.classList.add('hidden');
@@ -2454,7 +2662,7 @@ function renderView(s, camObj, vw, vh, trailArr, player) {
       ctx.restore();
     });
 
-    drawMapPickups(); drawTrail(trailArr);
+    drawMapPickups(); drawEliteDrops(); drawTrail(trailArr);
     if (isActionDown(player, 'up')) drawThruster(s);
     drawShip(s); drawEnemies(); drawBullets(); drawEnemyBullets();
 
@@ -2574,6 +2782,37 @@ function drawMapPickups() {
   mapPickups.forEach(pk => { const p = 0.5 + 0.5 * Math.sin(pk.pulse); ctx.save(); ctx.shadowBlur = 10 + p * 10; ctx.shadowColor = '#ffff00'; ctx.strokeStyle = `rgba(255,220,0,${0.4 + p * 0.5})`; ctx.lineWidth = 1.5; ctx.beginPath(); ctx.arc(pk.x, pk.y, 14 + p * 3, 0, Math.PI * 2); ctx.stroke(); ctx.font = '18px serif'; ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(pk.icon, pk.x, pk.y); ctx.restore(); });
 }
 
+function drawEliteDrops() {
+  eliteDrops.forEach(d => {
+    const p = 0.5 + 0.5 * Math.sin(d.pulse);
+    const fade = d.life < 180 ? 0.3 + 0.7 * Math.abs(Math.sin(d.life * 0.15)) : 1;
+    ctx.save();
+    ctx.globalAlpha = fade;
+    ctx.translate(d.x, d.y);
+    ctx.rotate(d.pulse * 0.3);
+    ctx.shadowBlur = 16 + p * 10;
+    ctx.shadowColor = d.color;
+    ctx.strokeStyle = d.color;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.moveTo(0, -15 - p * 2);
+    ctx.lineTo(15 + p * 2, 0);
+    ctx.lineTo(0, 15 + p * 2);
+    ctx.lineTo(-15 - p * 2, 0);
+    ctx.closePath();
+    ctx.stroke();
+    ctx.fillStyle = `${d.color}22`;
+    ctx.fill();
+    ctx.rotate(-d.pulse * 0.3);
+    ctx.font = '15px serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillStyle = d.color;
+    ctx.fillText(d.type === 'life' ? '❤' : (d.type === 'shield' ? '🛡' : '◆'), 0, 1);
+    ctx.restore();
+  });
+}
+
 function drawEnemies() {
   enemies.forEach(e => {
     ctx.save();
@@ -2584,10 +2823,10 @@ function drawEnemies() {
 
     if (e.isBoss) {
       ctx.rotate(Date.now() * 0.0004);
-      ctx.strokeStyle = flashing ? '#ffffff' : 'rgba(255,0,85,0.7)';
+      ctx.strokeStyle = flashing ? '#ffffff' : (e.enraged ? 'rgba(255,136,0,0.8)' : 'rgba(255,0,85,0.7)');
       ctx.lineWidth = 3;
-      ctx.shadowBlur = 28;
-      ctx.shadowColor = '#ff0055';
+      ctx.shadowBlur = e.enraged ? 36 : 28;
+      ctx.shadowColor = e.enraged ? '#ff8800' : '#ff0055';
       for (let ring = 0; ring < 3; ring++) {
         ctx.beginPath();
         ctx.arc(0, 0, e.radius - ring * 9, 0, Math.PI * 2);
@@ -2647,12 +2886,24 @@ function drawEnemies() {
       ctx.fill();
     }
 
+    if (e.isElite && !e.isBoss) {
+      ctx.shadowBlur = 16;
+      ctx.shadowColor = '#ffd700';
+      ctx.strokeStyle = `rgba(255,215,0,${0.55 + 0.25 * Math.sin(Date.now() * 0.006)})`;
+      ctx.lineWidth = 1.5;
+      ctx.setLineDash([5, 5]);
+      ctx.beginPath();
+      ctx.arc(0, 0, e.radius + 7, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.setLineDash([]);
+    }
+
     if (!e.isBoss && e.maxHp > 1) {
       const w = e.radius * 1.8;
       ctx.shadowBlur = 0;
       ctx.fillStyle = 'rgba(0,0,0,0.6)';
       ctx.fillRect(-w / 2, -e.radius - 12, w, 3);
-      ctx.fillStyle = e.color;
+      ctx.fillStyle = e.isElite ? '#ffd700' : e.color;
       ctx.fillRect(-w / 2, -e.radius - 12, w * Math.max(0, e.hp / e.maxHp), 3);
     }
     ctx.restore();
