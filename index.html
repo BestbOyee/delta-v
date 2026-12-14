@@ -3,7 +3,8 @@
 <head>
   <meta charset="UTF-8" />
   <title>Delta-V</title>
-    <link rel="stylesheet" href="styles.css" />
+  <link rel="icon" type="image/svg+xml" href="favicon.svg" />
+  <link rel="stylesheet" href="styles.css" />
 
 </head>
 <body>
@@ -45,7 +46,10 @@
         <div class="record"><span class="record-label">Total Kills</span><span class="record-value" id="record-total-kills">0</span></div>
         <div class="record"><span class="record-label">Daily Best</span><span class="record-value" id="record-daily-best">—</span></div>
       </div>
-      <button id="leaderboardBtn" class="launcher-leaderboard-link">🏅 Local Leaderboard</button>
+      <div class="launcher-links">
+        <button id="leaderboardBtn" class="launcher-leaderboard-link">🏅 Local Leaderboard</button>
+        <button id="archiveBtn" class="launcher-leaderboard-link">📜 Mission Archive</button>
+      </div>
     </div>
     <div class="launcher-footer">SYSTEM STATUS: READY // VERSION 2.4.0</div>
   </div>
@@ -83,9 +87,26 @@
     <div class="leaderboard-content">
       <h2>🏅 Local Leaderboard</h2>
       <div class="leaderboard-sub">TOP 10 RUNS ON THIS DEVICE</div>
+      <div class="lb-section-title">TODAY'S DAILY CHALLENGE</div>
+      <div id="leaderboard-daily" class="lb-daily"></div>
+      <div class="lb-section-title">BOSS RUSH BEST CLEAR TIMES</div>
+      <div id="leaderboard-bossrush" class="lb-bossrush"></div>
+      <div class="lb-section-title">TOP RUNS</div>
       <div class="leaderboard-table" id="leaderboard-list"></div>
       <div class="modal-actions">
         <button class="btn btn-sm" id="closeLeaderboardBtn" style="border-color: #00ffff; color: #00ffff;">Close</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── MISSION ARCHIVE ── -->
+  <div id="archive-modal" class="hidden">
+    <div class="leaderboard-content archive-content">
+      <h2>📜 Mission Archive</h2>
+      <div class="leaderboard-sub">COMPLETED CONTRACTS ON THIS DEVICE</div>
+      <div class="archive-list" id="archive-list"></div>
+      <div class="modal-actions">
+        <button class="btn btn-sm" id="closeArchiveBtn" style="border-color: #00ffff; color: #00ffff;">Close</button>
       </div>
     </div>
   </div>
@@ -156,6 +177,14 @@
 
       <div class="setting-row">
         <label>
+          <span class="setting-label">SOUND EFFECTS</span>
+          <span class="setting-desc">Shots, hits, pickups, and alerts (no audio files)</span>
+        </label>
+        <input type="checkbox" id="soundToggle" checked>
+      </div>
+
+      <div class="setting-row">
+        <label>
           <span class="setting-label">COLORBLIND-FRIENDLY COLORS</span>
           <span class="setting-desc">Enemy shots turn orange with white rings, and mines turn purple</span>
         </label>
@@ -199,6 +228,7 @@
   <div id="upgrade-modal" class="hidden">
     <div class="upgrade-content">
       <div class="upgrade-kicker">WAVE <span id="upgrade-wave">1</span> CLEARED</div>
+      <div class="upgrade-picker hidden" id="upgrade-picker">PLAYER 1 — CHOOSE AN UPGRADE</div>
       <h2>Choose an Upgrade</h2>
       <p class="upgrade-copy">Field modifications last until this run ends.</p>
       <div id="upgrade-choices" class="upgrade-choices"></div>
@@ -212,6 +242,7 @@
       <h2 style="color:#ff0055;text-shadow:0 0 15px #ff0055;border-bottom-color:rgba(255,0,85,0.2);">CRITICAL FAILURE</h2>
       <div class="summary-mode" data-summary="mode">STANDARD</div>
       <div class="summary-rank hidden" data-summary="rank"></div>
+      <div class="summary-rank hidden" data-summary="bossrush"></div>
       <div class="run-summary">
         <div class="summary-stat"><span class="summary-label">Waves Survived</span><span class="summary-value" data-summary="waves">0</span><span class="summary-badge hidden" data-summary="wave-badge">New Best</span></div>
         <div class="summary-stat"><span class="summary-label">Kills</span><span class="summary-value" data-summary="kills">0</span></div>
@@ -245,6 +276,7 @@
       <h2 style="color:#ffaa00;text-shadow:0 0 15px #ffaa00;border-bottom-color:rgba(255,170,0,0.2);">RUN ABANDONED</h2>
       <div class="summary-mode" data-summary="mode">STANDARD</div>
       <div class="summary-rank hidden" data-summary="rank"></div>
+      <div class="summary-rank hidden" data-summary="bossrush"></div>
       <div class="run-summary">
         <div class="summary-stat"><span class="summary-label">Waves Survived</span><span class="summary-value" data-summary="waves">0</span><span class="summary-badge hidden" data-summary="wave-badge">New Best</span></div>
         <div class="summary-stat"><span class="summary-label">Kills</span><span class="summary-value" data-summary="kills">0</span></div>

@@ -8,7 +8,10 @@ let gameSettings = {
   planetCount: 40,
   screenShakeEnabled: true,
   colorblindSafe: false,
-  reducedFlash: false
+  reducedFlash: false,
+  soundEnabled: true,
+  lastGameMode: 'solo',
+  lastRunMode: 'standard'
 };
 
 function loadSettings() {
@@ -38,12 +41,65 @@ document.getElementById('planetsValue').textContent = gameSettings.planetCount;
 document.getElementById('screenShakeToggle').checked = gameSettings.screenShakeEnabled;
 document.getElementById('colorblindToggle').checked = !!gameSettings.colorblindSafe;
 document.getElementById('reducedFlashToggle').checked = !!gameSettings.reducedFlash;
+document.getElementById('soundToggle').checked = gameSettings.soundEnabled !== false;
 
 function applyAccessibilityClasses() {
   document.body.classList.toggle('cb-safe', !!gameSettings.colorblindSafe);
   document.body.classList.toggle('reduced-flash', !!gameSettings.reducedFlash);
 }
 applyAccessibilityClasses();
+
+// Small generated sound effects (Web Audio, no files).
+const sfx = (() => {
+  let actx = null;
+  const last = {};
+  const MIN_GAP = { shoot: 45, hit: 40, explode: 60, hurt: 120, pickup: 60, wave: 200, boss: 300, upgrade: 120, contract: 120, gameover: 400 };
+  function audioCtx() {
+    if (!gameSettings.soundEnabled) return null;
+    if (!actx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return null;
+      try { actx = new AC(); } catch (e) { return null; }
+    }
+    if (actx.state === 'suspended') { try { actx.resume().catch(() => {}); } catch (e) {} }
+    return actx;
+  }
+  function tone(freq, dur, type, vol, endFreq, delay) {
+    const a = audioCtx();
+    if (!a) return;
+    try {
+      const t0 = a.currentTime + (delay || 0);
+      const o = a.createOscillator(), g = a.createGain();
+      o.type = type || 'square';
+      o.frequency.setValueAtTime(freq, t0);
+      if (endFreq) o.frequency.exponentialRampToValueAtTime(Math.max(20, endFreq), t0 + dur);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(vol || 0.05, t0 + 0.01);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+      o.connect(g); g.connect(a.destination);
+      o.start(t0); o.stop(t0 + dur + 0.03);
+    } catch (e) {}
+  }
+  function play(name) {
+    if (!gameSettings.soundEnabled) return;
+    const now = Date.now();
+    if (now - (last[name] || 0) < (MIN_GAP[name] || 30)) return;
+    last[name] = now;
+    switch (name) {
+      case 'shoot': tone(720, 0.06, 'square', 0.035, 280); break;
+      case 'hit': tone(260, 0.05, 'triangle', 0.05, 140); break;
+      case 'explode': tone(140, 0.22, 'sawtooth', 0.06, 40); break;
+      case 'hurt': tone(110, 0.28, 'square', 0.07, 50); tone(180, 0.2, 'sawtooth', 0.04, 70, 0.05); break;
+      case 'pickup': tone(660, 0.08, 'sine', 0.06, 990); break;
+      case 'wave': tone(440, 0.12, 'triangle', 0.05, 660); tone(660, 0.16, 'triangle', 0.045, 880, 0.1); break;
+      case 'boss': tone(90, 0.5, 'sawtooth', 0.08, 55); tone(70, 0.5, 'square', 0.05, 45, 0.25); break;
+      case 'upgrade': tone(520, 0.1, 'triangle', 0.05, 780); tone(780, 0.14, 'triangle', 0.045, 1040, 0.09); break;
+      case 'contract': tone(880, 0.1, 'sine', 0.05, 1320); tone(1320, 0.18, 'sine', 0.045, 1760, 0.09); break;
+      case 'gameover': tone(300, 0.3, 'sawtooth', 0.06, 150); tone(150, 0.5, 'sawtooth', 0.055, 60, 0.25); break;
+    }
+  }
+  return { play };
+})();
 
 document.getElementById('thrustSlider').addEventListener('input', (e) => {
   gameSettings.thrust = parseFloat(e.target.value);
@@ -84,6 +140,11 @@ document.getElementById('reducedFlashToggle').addEventListener('change', (e) => 
   gameSettings.reducedFlash = e.target.checked;
   saveSettings();
   applyAccessibilityClasses();
+});
+
+document.getElementById('soundToggle').addEventListener('change', (e) => {
+  gameSettings.soundEnabled = e.target.checked;
+  saveSettings();
 });
 
 
@@ -166,7 +227,11 @@ function startRebind(btn) {
   btn.textContent = 'PRESS A KEY…';
 }
 
-document.getElementById('gameModeSelect').addEventListener('change', renderControlsConfig);
+document.getElementById('gameModeSelect').addEventListener('change', () => {
+  renderControlsConfig();
+  gameSettings.lastGameMode = document.getElementById('gameModeSelect').value;
+  saveSettings();
+});
 renderControlsConfig();
 
 
@@ -203,6 +268,37 @@ function codexUnlockedCount() {
 }
 
 function renderLeaderboard() {
+  const dailyEl = document.getElementById('leaderboard-daily');
+  if (dailyEl) {
+    const today = dayKey();
+    const todayRuns = (userProfile.dailyRuns || []).filter(r => r.date === today);
+    const hasToday = todayRuns.length > 0 || (userProfile.dailyBestDate === today && userProfile.dailyBestScore > 0);
+    if (hasToday) {
+      const best = userProfile.dailyBestDate === today
+        ? userProfile.dailyBestScore
+        : todayRuns.reduce((m, r) => Math.max(m, r.score), 0);
+      const bestWave = userProfile.dailyBestDate === today
+        ? userProfile.dailyBestWave
+        : todayRuns.reduce((m, r) => Math.max(m, r.wave), 0);
+      const last = todayRuns[0];
+      dailyEl.innerHTML = `<div class="lb-daily-row"><span>TODAY · ${today}</span>` +
+        `<span>BEST <b>${best.toLocaleString('en-US')}</b> · WAVE <b>${bestWave}</b>` +
+        (last ? ` · LAST <b>${last.score.toLocaleString('en-US')}</b>` : '') + `</span></div>`;
+    } else {
+      dailyEl.innerHTML = `<div class="lb-daily-row"><span>TODAY · ${today}</span><span class="muted">NO DAILY RUN YET</span></div>`;
+    }
+  }
+
+  const brEl = document.getElementById('leaderboard-bossrush');
+  if (brEl) {
+    brEl.innerHTML = ['dreadnought', 'sentinel'].map(kind => {
+      const b = (userProfile.bossRushBest || {})[kind];
+      const cfg = b && SHIP_CATALOG.find(s => s.id === b.ship);
+      const value = b ? `${formatBossTime(b.timeMs)} · ${cfg ? cfg.name.replace(/^The /, '') : b.ship} · WAVE ${b.wave}` : '—';
+      return `<div class="lb-boss-row"><span>${BOSS_KINDS[kind].name}</span><span>BEST <b>${value}</b></span></div>`;
+    }).join('');
+  }
+
   const el = document.getElementById('leaderboard-list');
   if (!el) return;
   if (!userProfile.leaderboard.length) {
@@ -219,6 +315,20 @@ function renderLeaderboard() {
         `<span>${e.mode}</span>` +
         `<span class="lb-date">${e.date}</span>` +
       `</div>`
+    ).join('');
+}
+
+function renderArchive() {
+  const el = document.getElementById('archive-list');
+  if (!el) return;
+  if (!userProfile.contractArchive || !userProfile.contractArchive.length) {
+    el.innerHTML = '<div class="lb-empty">NO CONTRACTS COMPLETED YET</div>';
+    return;
+  }
+  el.innerHTML = '<div class="archive-header"><span>Contract</span><span class="archive-mode">Mode</span><span class="archive-date">Date</span><span>Reward</span></div>' +
+    userProfile.contractArchive.map(e =>
+      `<div class="archive-row"><span>${e.label}</span><span class="archive-mode">${e.mode}</span>` +
+      `<span class="archive-date">${e.date}</span><span class="archive-reward">+${e.reward} T</span></div>`
     ).join('');
 }
 
@@ -283,6 +393,10 @@ let userProfile = {
   shipModules: {},
   codexSeen: [],
   leaderboard: [],
+  bossKills: 0,
+  contractArchive: [],
+  dailyRuns: [],
+  bossRushBest: {},
 };
 
 function loadProfile() {
@@ -306,6 +420,11 @@ function loadProfile() {
   if (!userProfile.shipModules || typeof userProfile.shipModules !== 'object') userProfile.shipModules = {};
   if (!Array.isArray(userProfile.codexSeen)) userProfile.codexSeen = [];
   if (!Array.isArray(userProfile.leaderboard)) userProfile.leaderboard = [];
+  if (typeof userProfile.bossKills !== 'number') userProfile.bossKills = 0;
+  if (!Array.isArray(userProfile.contractArchive)) userProfile.contractArchive = [];
+  if (!Array.isArray(userProfile.dailyRuns)) userProfile.dailyRuns = [];
+  if (!userProfile.bossRushBest || typeof userProfile.bossRushBest !== 'object') userProfile.bossRushBest = {};
+  checkShipUnlockGoals(true);
 }
 
 function saveProfile() {
@@ -428,7 +547,11 @@ function completeContract(c) {
   c.done = true;
   c.progress = c.target;
   userProfile.tokens += c.reward;
+  if (!Array.isArray(userProfile.contractArchive)) userProfile.contractArchive = [];
+  userProfile.contractArchive.unshift({ label: c.label, reward: c.reward, mode: runModeInfo().name, date: dayKey() });
+  if (userProfile.contractArchive.length > 40) userProfile.contractArchive.length = 40;
   saveProfile();
+  sfx.play('contract');
   showToast(`CONTRACT COMPLETE — +${c.reward} TOKENS`);
 }
 
@@ -466,6 +589,7 @@ function applyRunModeFromLauncher() {
 }
 
 let runKills = 0, runShotsFired = 0, runShotsHit = 0, runElapsedMs = 0, runFrameCount = 0;
+let bossWaveStartMs = 0;
 let runKillsByType = createEmptyKillBreakdown();
 function createEmptyKillBreakdown() { return { chaser: 0, lancer: 0, splitter: 0, shard: 0, miner: 0, mender: 0, boss: 0 }; }
 let runDamageTaken = 0, runPowerupsUsed = 0, runShipId = 'apex', sessionRuns = 0;
@@ -634,7 +758,8 @@ function spawnEnemy(type, spawnX, spawnY) {
   const bossSpec = bossKind ? BOSS_KINDS[bossKind] : null;
   const mod = waveModifier;
   const canBeElite = !isBoss && type !== 'shard' && waveNumber >= 3 && waveEliteCount < MAX_ELITES_PER_WAVE;
-  const isElite = canBeElite && runRng() < Math.min(0.22, 0.04 + waveNumber * 0.015);
+  const eliteChance = Math.min(0.22, 0.04 + waveNumber * 0.015) * (mod.id === 'eliteHunt' ? 2 : 1);
+  const isElite = canBeElite && runRng() < Math.min(0.38, eliteChance);
   let hp = isBoss ? bossSpec.hpBase + waveNumber * 3 : spec.hp + mod.hpBonus;
   // Boss Rush replaces the whole wave, so bosses start with less health.
   if (isBoss && runMode === 'bossrush') hp = Math.max(10, Math.round(hp * 0.65));
@@ -682,10 +807,11 @@ function spawnEnemy(type, spawnX, spawnY) {
 }
 
 function spawnEnemyBullet(x, y, angle, speed, damage, color, radius) {
+  const shotSpeed = speed * (waveModifier.id === 'overcharged' ? 1.3 : 1);
   enemyBullets.push({
     x, y,
-    vx: Math.cos(angle) * speed,
-    vy: Math.sin(angle) * speed,
+    vx: Math.cos(angle) * shotSpeed,
+    vy: Math.sin(angle) * shotSpeed,
     life: 240,
     radius,
     damage,
@@ -808,10 +934,13 @@ function startWave(n) {
   hudWave.textContent = n;
 
   if (runMode === 'bossrush' || n % 5 === 0) {
+    bossWaveStartMs = runElapsedMs;
     spawnEnemy('boss');
     const bossName = BOSS_KINDS[bossKindForWave(n)].name;
+    sfx.play('boss');
     showToast(`WAVE ${n} — ${bossName}`);
   } else {
+    sfx.play('wave');
     const modLabel = waveModifier.id === 'none' ? '' : ` — ${waveModifier.name}`;
     showToast(`WAVE ${n}${modLabel} — ${waveSpawnQueue.length} HOSTILES`);
   }
@@ -859,16 +988,35 @@ function updateWaveDirector() {
 //  BETWEEN-WAVE UPGRADES
 // ══════════════════════════════════════════
 
+let coopPicker = 0;
+let coopUpgradeNames = [];
+let currentUpgradeChoices = [];
+
 function openUpgradeScreen() {
   isChoosingUpgrade = true;
   accumulator = 0;
   for (const k in keys) delete keys[k];
   upgradeWaveLabel.textContent = waveNumber;
+  coopPicker = (coopMode && ship2Active) ? 1 : 0;
+  coopUpgradeNames = [];
+  renderUpgradeChoices();
+  upgradeModal.classList.remove('hidden');
+}
 
-  const pool = UPGRADE_CATALOG.filter(up => up.available());
+function renderUpgradeChoices(excludeIds = []) {
+  const pickerEl = document.getElementById('upgrade-picker');
+  if (pickerEl) {
+    pickerEl.classList.toggle('hidden', coopPicker === 0);
+    if (coopPicker === 1) pickerEl.textContent = 'PLAYER 1 — CHOOSE AN UPGRADE · PLAYER 2 PICKS NEXT';
+    else if (coopPicker === 2) pickerEl.textContent = 'PLAYER 2 — CHOOSE AN UPGRADE';
+  }
+
+  const pool = UPGRADE_CATALOG.filter(up => up.available() && !excludeIds.includes(up.id));
   const choices = shuffleArray([...pool]).slice(0, 3);
-  upgradeChoices.innerHTML = choices.map(up => `
+  currentUpgradeChoices = choices.map(up => up.id);
+  upgradeChoices.innerHTML = choices.map((up, idx) => `
     <button class="upgrade-card" data-upgrade="${up.id}">
+      <span class="upgrade-key">${idx + 1}</span>
       <span class="upgrade-icon">${up.icon}</span>
       <span class="upgrade-name">${up.name}</span>
       <span class="upgrade-desc">${up.desc}</span>
@@ -877,19 +1025,32 @@ function openUpgradeScreen() {
   upgradeChoices.querySelectorAll('[data-upgrade]').forEach(btn => {
     btn.addEventListener('click', () => chooseUpgrade(btn.dataset.upgrade));
   });
-  upgradeModal.classList.remove('hidden');
 }
 
 function chooseUpgrade(id) {
   const upgrade = UPGRADE_CATALOG.find(up => up.id === id);
   if (!upgrade || !isChoosingUpgrade) return;
   upgrade.apply();
+  coopUpgradeNames.push(upgrade.name);
+
+  // Co-op: player 1 picks, then player 2 picks a fresh set.
+  if (coopPicker === 1) {
+    coopPicker = 2;
+    accumulator = 0;
+    for (const k in keys) delete keys[k];
+    renderUpgradeChoices([id]);
+    return;
+  }
+
   isChoosingUpgrade = false;
+  coopPicker = 0;
   upgradeModal.classList.add('hidden');
   if (document.activeElement && document.activeElement.blur) document.activeElement.blur();
   accumulator = 0;
   for (const k in keys) delete keys[k];
-  showToast(`${upgrade.icon} ${upgrade.name.toUpperCase()} INSTALLED`);
+  sfx.play('upgrade');
+  showToast(`${upgrade.icon} ${coopUpgradeNames.join(' + ').toUpperCase()} INSTALLED`);
+  coopUpgradeNames = [];
   startWave(waveNumber + 1);
 }
 
@@ -909,6 +1070,7 @@ function spawnExplosion(x, y, color) {
 }
 
 function spawnHitSpark(x, y, color) {
+  sfx.play('hit');
   for (let i = 0; i < 5; i++) {
     const a = Math.random() * Math.PI * 2;
     const sp = 1 + Math.random() * 3;
@@ -997,7 +1159,16 @@ window.addEventListener('keydown', e => {
     togglePause();
     return;
   }
-  if (isPaused || isChoosingUpgrade) return;
+  if (isChoosingUpgrade) {
+    // Keys 1, 2, 3 pick upgrade cards. Co-op uses the same keys for both picks.
+    if (/^(Digit|Numpad)[123]$/.test(e.code)) {
+      e.preventDefault();
+      const pickId = currentUpgradeChoices[Number(e.code.slice(-1)) - 1];
+      if (pickId) chooseUpgrade(pickId);
+    }
+    return;
+  }
+  if (isPaused) return;
 
   keys[e.code] = true;
   if (isPlaying) {
@@ -1013,7 +1184,11 @@ window.addEventListener('keydown', e => {
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
 // Releasing focus mid-keypress must not leave thrust/fire stuck on.
-window.addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+// Also pause a live run so nothing hits the ship while the window is away.
+window.addEventListener('blur', () => {
+  for (const k in keys) keys[k] = false;
+  if (isPlaying && !isPaused && !isChoosingUpgrade && !isBlockingUiOpen()) setPaused(true);
+});
 
 function usePowerupSlot(idx) {
   const puId = puInventory[idx];
@@ -1049,6 +1224,7 @@ function pickupMapItem(puId) {
       puInventory[i] = puId;
       markCodex(`powerup:${puId}`);
       updatePowerupHUD();
+      sfx.play('pickup');
       const pu = POWERUP_CATALOG.find(p => p.id === puId);
       showToast(`${pu ? pu.icon : ''} ${pu ? pu.name.toUpperCase() : 'ITEM'} ACQUIRED — SLOT ${i + 1}`);
       return true;
@@ -1067,6 +1243,7 @@ const settingsModal = document.getElementById('settings-modal');
 const achievementsModal = document.getElementById('achievements-modal');
 const codexModal = document.getElementById('codex-modal');
 const leaderboardModal = document.getElementById('leaderboard-modal');
+const archiveModal = document.getElementById('archive-modal');
 const gameOverModal = document.getElementById('gameover-modal');
 const rewardModal = document.getElementById('reward-modal');
 const shopScreen = document.getElementById('shop-screen');
@@ -1110,6 +1287,8 @@ document.getElementById('codexBtn').addEventListener('click', () => { hideToast(
 document.getElementById('closeCodexBtn').addEventListener('click', () => codexModal.classList.add('hidden'));
 document.getElementById('leaderboardBtn').addEventListener('click', () => { hideToast(); renderLeaderboard(); leaderboardModal.classList.remove('hidden'); });
 document.getElementById('closeLeaderboardBtn').addEventListener('click', () => leaderboardModal.classList.add('hidden'));
+document.getElementById('archiveBtn').addEventListener('click', () => { hideToast(); renderArchive(); archiveModal.classList.remove('hidden'); });
+document.getElementById('closeArchiveBtn').addEventListener('click', () => archiveModal.classList.add('hidden'));
 document.getElementById('shopBtn').addEventListener('click', () => { hideToast(); openShop(); });
 document.getElementById('closeShopBtn').addEventListener('click', closeShop);
 document.getElementById('returnToMenuBtn').addEventListener('click', () => { gameOverModal.classList.add('hidden'); tokenDisplay.innerText = `+${score} TOKENS`; rewardModal.classList.remove('hidden'); });
@@ -1151,11 +1330,13 @@ function startGame() {
   currentLives = ship.lives + (ship.moduleLifeBonus || 0); activeBulletLifeMult = 1.0;
   overchargeTimer = 0; stasisTimer = 0; shieldCharges = 0; reviveProgress = 0;
   ship.downTimer = 0; ship.invulnTimer = 0; ship2.downTimer = 0; ship2.invulnTimer = 0;
+  ship.hitRing = 0; ship.shieldRing = 0; ship2.hitRing = 0; ship2.shieldRing = 0;
   multishotTimer = 0; magnetTimer = 0;
   puInventory = [null, null, null];
 
   activeContracts = []; waveDamageStart = 0;
-  runKills = 0; runShotsFired = 0; runShotsHit = 0; runElapsedMs = 0;
+  runKills = 0; runShotsFired = 0; runShotsHit = 0; runElapsedMs = 0; bossWaveStartMs = 0;
+  coopPicker = 0;
   runFrameCount = 0; runDamageTaken = 0; runPowerupsUsed = 0;
   runUpgrades = createDefaultUpgrades();
   runKillsByType = createEmptyKillBreakdown();
@@ -1231,6 +1412,7 @@ function getWeaponCooldown(src) {
 function fireBullet(src, player) {
   src = src || ship;
   if (src.cooldown > 0 && overchargeTimer <= 0) return;
+  sfx.play('shoot');
 
   const baseLife = src.bulletLife * activeBulletLifeMult * runUpgrades.bulletLifeMult;
 
@@ -1304,7 +1486,11 @@ function fireBullet(src, player) {
   src.vy -= Math.sin(src.angle) * tr;
 
   if (overchargeTimer <= 0) src.cooldown = getWeaponCooldown(src);
-  if (gameSettings.screenShakeEnabled) screenShake = 4;
+  // Fast guns barely shake the view; heavy guns shake more.
+  if (gameSettings.screenShakeEnabled) {
+    const shotShake = Math.min(7, Math.max(0.8, (src.cooldownMax || 60) / 45));
+    screenShake = Math.max(screenShake, shotShake);
+  }
 }
 
 
@@ -1319,7 +1505,9 @@ function gameOver() {
   waveSpawnQueue = [];
   const records = updateRunRecords();
   hideToast();
+  sfx.play('gameover');
   userProfile.totalRuns++; userProfile.totalDeaths++; sessionRuns++;
+  checkShipUnlockGoals();
   saveProfile();
   checkAch('learning_experience');
   checkEndOfRunAchievements();
@@ -1332,6 +1520,35 @@ function gameOver() {
 
   populateRunSummary(gameOverModal, records);
   gameOverModal.classList.remove('hidden');
+}
+
+function recordDailyRun(cleared) {
+  const today = dayKey();
+  const cfg = SHIP_CATALOG.find(s => s.id === runShipId);
+  if (!Array.isArray(userProfile.dailyRuns)) userProfile.dailyRuns = [];
+  userProfile.dailyRuns.unshift({ date: today, score, wave: cleared, ship: (cfg ? cfg.name : runShipId).replace(/^The /, '') });
+  if (userProfile.dailyRuns.length > 50) userProfile.dailyRuns.length = 50;
+}
+
+function formatBossTime(ms) {
+  const total = Math.max(0, ms) / 1000;
+  const m = Math.floor(total / 60);
+  const s = total - m * 60;
+  return `${m}:${s.toFixed(1).padStart(4, '0')}`;
+}
+
+function recordBossRushClear(bossKind) {
+  if (runMode !== 'bossrush' || !bossKind || !BOSS_KINDS[bossKind]) return false;
+  const clearMs = Math.max(0, runElapsedMs - bossWaveStartMs);
+  if (!userProfile.bossRushBest || typeof userProfile.bossRushBest !== 'object') userProfile.bossRushBest = {};
+  const prev = userProfile.bossRushBest[bossKind];
+  if (!prev || clearMs < prev.timeMs) {
+    userProfile.bossRushBest[bossKind] = { timeMs: clearMs, ship: runShipId, wave: waveNumber, date: dayKey() };
+    saveProfile();
+    showToast(`NEW BOSS RUSH BEST — ${BOSS_KINDS[bossKind].name} ${formatBossTime(clearMs)}`);
+    return true;
+  }
+  return false;
 }
 
 function recordLeaderboardRun() {
@@ -1365,8 +1582,10 @@ function updateRunRecords() {
     }
     if (score > userProfile.dailyBestScore) userProfile.dailyBestScore = score;
     if (cleared > userProfile.dailyBestWave) userProfile.dailyBestWave = cleared;
+    recordDailyRun(cleared);
   }
   result.leaderboardRank = recordLeaderboardRun();
+  result.shipUnlocked = checkShipUnlockGoals();
   return result;
 }
 
@@ -1392,6 +1611,19 @@ function populateRunSummary(root, records = {}) {
   if (rankEl) {
     rankEl.classList.toggle('hidden', !records.leaderboardRank);
     if (records.leaderboardRank) rankEl.textContent = `LOCAL RANK #${records.leaderboardRank}`;
+  }
+
+  const brEl = root.querySelector('[data-summary="bossrush"]');
+  if (brEl) {
+    const showBr = runMode === 'bossrush';
+    brEl.classList.toggle('hidden', !showBr);
+    if (showBr) {
+      const label = kind => {
+        const b = (userProfile.bossRushBest || {})[kind];
+        return `${BOSS_KINDS[kind].name} ${b ? formatBossTime(b.timeMs) : '—'}`;
+      };
+      brEl.textContent = `BOSS BESTS — ${label('dreadnought')} · ${label('sentinel')}`;
+    }
   }
 
   const waveBadge = root.querySelector('[data-summary="wave-badge"]');
@@ -1609,8 +1841,20 @@ function updateRunModeDesc() {
   const pick = runModeSelectEl.value;
   el.textContent = pick === 'daily' ? `Fixed seed ${dayKey()} · best score saved` : (RUN_MODES[pick] || RUN_MODES.standard).desc;
 }
-runModeSelectEl.addEventListener('change', updateRunModeDesc);
-updateRunModeDesc();
+runModeSelectEl.addEventListener('change', () => {
+  updateRunModeDesc();
+  gameSettings.lastRunMode = runModeSelectEl.value;
+  saveSettings();
+});
+
+// Restore the last selected modes on load.
+(function restoreLastModes() {
+  const gameSel = document.getElementById('gameModeSelect');
+  if (gameSettings.lastGameMode === 'solo' || gameSettings.lastGameMode === 'coop') gameSel.value = gameSettings.lastGameMode;
+  if (gameSettings.lastRunMode && RUN_MODES[gameSettings.lastRunMode]) runModeSelectEl.value = gameSettings.lastRunMode;
+  renderControlsConfig();
+  updateRunModeDesc();
+})();
 
 
 // ══════════════════════════════════════════
@@ -1752,10 +1996,13 @@ function handleEnemyKill(e, b) {
       spawnEnemyBullet(e.x, e.y, a, 3.4, 1, '#ff5566', 5);
     }
   }
+  sfx.play('explode');
   if (e.isBoss) {
     enemyBullets.length = 0;
     enemyMines.length = 0;
+    userProfile.bossKills = (userProfile.bossKills || 0) + 1;
     showToast(`${(BOSS_KINDS[e.bossKind] || BOSS_KINDS.dreadnought).name} DESTROYED`);
+    recordBossRushClear(e.bossKind);
   }
 
   const killer = (b && b.owner === 'p2') ? ship2 : ship;
@@ -1822,6 +2069,8 @@ function handleDamageTaken(hitShip) {
   runDamageTaken++; killsWithoutDamage = 0;
   currentLives--;
   if (currentLives <= 0) { gameOver(); return true; }
+  sfx.play('hurt');
+  hitShip.hitRing = 26;
   updateLivesHUD();
   if (coopMode && ship2Active) {
     setShipDown(hitShip);
@@ -1925,6 +2174,7 @@ function updateEnemyBullets() {
 
     if (consumeShield()) {
       shieldAbsorbsThisRun++;
+      (hit2 ? ship2 : ship).shieldRing = 22;
       showToast('SHIELD ABSORBED — PROJECTILE');
       checkAch('tank');
     } else if (handleDamageTaken(hit2 ? ship2 : ship)) {
@@ -1953,6 +2203,7 @@ function handlePlanetCollision(s, fromX, fromY) {
     if (s === ship && curVel >= 20 && !hasShield() && currentLives === 1) completeAch('event_horizon');
     if (consumeShield()) {
       shieldAbsorbsThisRun++;
+      s.shieldRing = 22;
       showToast('SHIELD ABSORBED IMPACT');
       s.vx *= -0.5; s.vy *= -0.5;
       checkAch('tank');
@@ -1983,6 +2234,10 @@ function update() {
   if (decoyInternalCooldown > 0) decoyInternalCooldown--;
 
   updateCoopDownState();
+  for (const s of [ship, ship2]) {
+    if (s.hitRing > 0) s.hitRing--;
+    if (s.shieldRing > 0) s.shieldRing--;
+  }
 
   // Continuous fire while the fire control is held.
   if (ship.downTimer <= 0 && isActionDown('p1', 'fire')) fireBullet(ship, 'p1');
@@ -2259,6 +2514,7 @@ function update() {
       if (gameSettings.screenShakeEnabled) screenShake = 45;
       if (consumeShield()) {
         shieldAbsorbsThisRun++;
+        ship.shieldRing = 22;
         checkAch('tank');
         if (e.isBoss) {
           e.hp -= 10; e.hitFlash = 10;
@@ -2291,6 +2547,7 @@ function update() {
         if (gameSettings.screenShakeEnabled) screenShake = 45;
         if (consumeShield()) {
           shieldAbsorbsThisRun++;
+          ship2.shieldRing = 22;
           checkAch('tank');
           if (e.isBoss) {
             e.hp -= 10; e.hitFlash = 10;
@@ -2590,7 +2847,7 @@ let toastTimeout = null, lastToastMsg = '', lastToastAt = 0;
 
 function isBlockingUiOpen() {
   if (launcherScreen && !launcherScreen.classList.contains('hidden')) return true;
-  return ['achievements-modal', 'codex-modal', 'leaderboard-modal', 'settings-modal', 'gameover-modal', 'quit-summary-modal', 'reward-modal', 'shop-screen', 'upgrade-modal', 'pause-modal']
+  return ['achievements-modal', 'codex-modal', 'leaderboard-modal', 'archive-modal', 'settings-modal', 'gameover-modal', 'quit-summary-modal', 'reward-modal', 'shop-screen', 'upgrade-modal', 'pause-modal']
     .some(id => { const el = document.getElementById(id); return el && !el.classList.contains('hidden'); });
 }
 
@@ -2653,7 +2910,27 @@ function renderModules() {
   }).join('');
 }
 
+function shipGoalValue(goal) {
+  return goal.stat === 'bossKills' ? (userProfile.bossKills || 0) : (userProfile[goal.stat] || 0);
+}
+
+function checkShipUnlockGoals(silent = false) {
+  let changed = false;
+  for (const cfg of SHIP_CATALOG) {
+    const goal = SHIP_UNLOCK_GOALS[cfg.id];
+    if (!goal || userProfile.ownedShips.includes(cfg.id)) continue;
+    if (shipGoalValue(goal) >= goal.target) {
+      userProfile.ownedShips.push(cfg.id);
+      changed = true;
+      if (!silent) showToast(`${cfg.name.replace(/^The /, '').toUpperCase()} UNLOCKED — GOAL COMPLETE`);
+    }
+  }
+  if (changed) saveProfile();
+  return changed;
+}
+
 function renderShips() {
+  checkShipUnlockGoals(true);
   const grid = document.getElementById('ships-grid');
   grid.innerHTML = SHIP_CATALOG.map(cfg => {
     const owned = userProfile.ownedShips.includes(cfg.id);
@@ -2688,6 +2965,10 @@ function renderShips() {
     const unique = cfg.unique ? `<div class="ship-unique">★ ${cfg.unique}</div>` : '';
     const range = cfg.bulletLife === 9999 ? '∞' : cfg.bulletLife + 'f';
     const spread = cfg.bulletCount > 1 ? cfg.bulletCount + ' pellets' : 'Single';
+    const goal = SHIP_UNLOCK_GOALS[cfg.id];
+    const goalHtml = (!owned && goal)
+      ? `<div class="ship-goal">🔓 UNLOCK GOAL: <b>${goal.label}</b> — ${Math.min(shipGoalValue(goal), goal.target)}/${goal.target}</div>`
+      : '';
 
     return `<div class="${cc}">
       <div class="ship-card-header">
@@ -2704,6 +2985,7 @@ function renderShips() {
         <div class="stat-row">RANGE: <span>${range}</span></div>
         <div class="stat-row">SPREAD: <span>${spread}</span></div>
       </div>
+      ${goalHtml}
       ${bh}
     </div>`;
   }).join('');

@@ -158,6 +158,23 @@ const SHIP_CATALOG = [
 ];
 
 
+// Alternate unlock goals: reach the goal to own the ship without tokens.
+const SHIP_UNLOCK_GOALS = {
+  corvette: { stat: 'bestWave', target: 3, label: 'Reach wave 3' },
+  breacher: { stat: 'totalKills', target: 40, label: 'Destroy 40 enemies in total' },
+  vulture: { stat: 'bestWave', target: 6, label: 'Reach wave 6' },
+  sniper: { stat: 'bestScore', target: 6000, label: 'Score 6,000 in one run' },
+  warden: { stat: 'totalRuns', target: 5, label: 'Complete 5 runs' },
+  leech: { stat: 'bossKills', target: 2, label: 'Destroy 2 bosses' },
+  vector: { stat: 'bestWave', target: 10, label: 'Reach wave 10' },
+  ricochet: { stat: 'totalKills', target: 200, label: 'Destroy 200 enemies in total' },
+  mirage: { stat: 'bestScore', target: 12000, label: 'Score 12,000 in one run' },
+  architect: { stat: 'bossKills', target: 5, label: 'Destroy 5 bosses' },
+  infiltrator: { stat: 'bestWave', target: 15, label: 'Reach wave 15' },
+  swarm: { stat: 'totalKills', target: 400, label: 'Destroy 400 enemies in total' },
+  orbit: { stat: 'bestScore', target: 20000, label: 'Score 20,000 in one run' },
+};
+
 // ══════════════════════════════════════════
 //  SHIP MODULES (permanent, per-ship)
 // ══════════════════════════════════════════
@@ -165,17 +182,17 @@ const MODULE_CATALOG = [
   {
     id: 'thrusters', icon: '🔥', name: 'Ion Thrusters',
     desc: 'Adds thrust to the hull drive.', effect: '+8% thrust per level',
-    maxLevel: 3, costs: [1200, 2200, 3600],
+    maxLevel: 3, costs: [900, 1700, 2800],
   },
   {
     id: 'plating', icon: '🛡', name: 'Ablative Plating',
     desc: 'Extra layers over the cockpit frame.', effect: '+1 starting life per level',
-    maxLevel: 3, costs: [1500, 2800, 4500],
+    maxLevel: 3, costs: [1000, 1900, 3200],
   },
   {
     id: 'capacitor', icon: '⚡', name: 'Weapon Capacitor',
     desc: 'Feeds the weapon array faster.', effect: '−6% reload time per level',
-    maxLevel: 3, costs: [1400, 2600, 4200],
+    maxLevel: 3, costs: [950, 1800, 3000],
   },
 ];
 
@@ -338,6 +355,8 @@ const CODEX_ENTRIES = [
   { id: 'modifier:swift', cat: 'Anomalies', icon: '🌩', name: 'Ion Storm', desc: 'Enemies move 18% faster. Score +15%.' },
   { id: 'modifier:swarm', cat: 'Anomalies', icon: '🐝', name: 'Swarm Surge', desc: 'Extra hostiles with faster spawns. Score +20%.' },
   { id: 'modifier:volatile', cat: 'Anomalies', icon: '💥', name: 'Volatile Cores', desc: 'Enemies burst into shrapnel on death. Score +30%.' },
+  { id: 'modifier:overcharged', cat: 'Anomalies', icon: '🔫', name: 'Overcharged', desc: 'Enemy shots move 30% faster. Score +25%.' },
+  { id: 'modifier:eliteHunt', cat: 'Anomalies', icon: '🎯', name: 'Elite Hunt', desc: 'Elite enemies appear twice as often. Score +30%.' },
   ...POWERUP_CATALOG.filter(p => !p.comingSoon).map(p => ({ id: 'powerup:' + p.id, cat: 'Powerups', icon: p.icon, name: p.name, desc: p.effect })),
 ];
 
@@ -466,13 +485,13 @@ const RUN_MODES = {
 
 // Contracts: three optional goals per run. Rewards pay tokens immediately.
 const CONTRACT_POOL = [
-  { id: 'kills', event: 'kill', target: 20, reward: 400, modes: ['standard', 'endless', 'daily'], text: n => `Destroy ${n} hostiles` },
-  { id: 'elites', event: 'eliteKill', target: 2, reward: 600, modes: ['standard', 'endless', 'daily'], text: n => `Destroy ${n} elites` },
-  { id: 'boss', event: 'bossKill', target: 1, reward: 500, modes: ['standard', 'endless', 'daily'], text: () => 'Destroy a boss' },
-  { id: 'caches', event: 'cache', target: 2, reward: 450, modes: ['standard', 'endless', 'daily'], text: n => `Collect ${n} elite caches` },
-  { id: 'wave', event: 'wave', target: 5, reward: 500, modes: ['standard', 'endless', 'daily', 'bossrush'], text: n => `Reach wave ${n}` },
-  { id: 'score', event: 'score', target: 6000, reward: 400, modes: ['standard', 'endless', 'daily', 'bossrush'], text: n => `Bank ${n} score` },
-  { id: 'flawless', event: 'flawlessWave', target: 2, reward: 700, modes: ['standard', 'endless', 'daily', 'bossrush'], text: n => `Clear ${n} waves untouched` },
+  { id: 'kills', event: 'kill', target: 20, reward: 500, modes: ['standard', 'endless', 'daily'], text: n => `Destroy ${n} hostiles` },
+  { id: 'elites', event: 'eliteKill', target: 2, reward: 750, modes: ['standard', 'endless', 'daily'], text: n => `Destroy ${n} elites` },
+  { id: 'boss', event: 'bossKill', target: 1, reward: 650, modes: ['standard', 'endless', 'daily', 'bossrush'], text: () => 'Destroy a boss' },
+  { id: 'caches', event: 'cache', target: 2, reward: 550, modes: ['standard', 'endless', 'daily'], text: n => `Collect ${n} elite caches` },
+  { id: 'wave', event: 'wave', target: 5, reward: 650, modes: ['standard', 'endless', 'daily', 'bossrush'], text: n => `Reach wave ${n}` },
+  { id: 'score', event: 'score', target: 6000, reward: 500, modes: ['standard', 'endless', 'daily', 'bossrush'], text: n => `Bank ${n} score` },
+  { id: 'flawless', event: 'flawlessWave', target: 2, reward: 900, modes: ['standard', 'endless', 'daily', 'bossrush'], text: n => `Clear ${n} waves untouched` },
 ];
 
 
@@ -505,6 +524,8 @@ const WAVE_MODIFIERS = [
   { id: 'swift', name: 'ION STORM', desc: 'Enemies 18% faster · +15% score', color: '#ffaa33', spawnMult: 1, hpBonus: 0, speedMult: 1.18, scoreMult: 1.15 },
   { id: 'swarm', name: 'SWARM SURGE', desc: 'Extra hostiles · faster spawns · +20% score', color: '#ff66cc', spawnMult: 0.7, hpBonus: 0, speedMult: 1, scoreMult: 1.2 },
   { id: 'volatile', name: 'VOLATILE CORES', desc: 'Enemies burst into shrapnel on death · +30% score', color: '#ff5566', spawnMult: 1, hpBonus: 0, speedMult: 1, scoreMult: 1.3 },
+  { id: 'overcharged', name: 'OVERCHARGED', desc: 'Enemy shots 30% faster · +25% score', color: '#ffee55', spawnMult: 1, hpBonus: 0, speedMult: 1, scoreMult: 1.25 },
+  { id: 'eliteHunt', name: 'ELITE HUNT', desc: 'Elite chance ×2 · +30% score', color: '#aa88ff', spawnMult: 1, hpBonus: 0, speedMult: 1, scoreMult: 1.3 },
 ];
 
 

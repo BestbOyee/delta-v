@@ -112,6 +112,10 @@ function renderView(s, camObj, vw, vh, trailArr, player) {
     drawMapPickups(); drawEliteDrops(); drawEnemyMines(); drawTrail(trailArr);
     if (isActionDown(player, 'up')) drawThruster(s);
     drawShip(s); if (s.downTimer > 0) drawDownedOverlay(s);
+    if (coopMode && ship2Active) {
+      const partner = s === ship ? ship2 : ship;
+      if (partner.downTimer > 0) drawPartnerHint(s, partner, camObj, vw, vh);
+    }
     drawEnemies(); drawBullets(); drawEnemyBullets();
 
     // Cooldown arc
@@ -206,6 +210,22 @@ function drawShip(s) {
       ctx.beginPath(); ctx.arc(0, 0, s.radius + 18, 0, Math.PI * 2); ctx.stroke();
     }
   }
+  if (s.hitRing > 0) {
+    // Hull hit: red ring expands outward. Faint and thin with reduced flashing.
+    const t = Math.min(1, s.hitRing / 26);
+    ctx.strokeStyle = `rgba(255,90,90,${(gameSettings.reducedFlash ? 0.22 : 0.7) * t})`;
+    ctx.lineWidth = gameSettings.reducedFlash ? 1.5 : 3;
+    ctx.shadowBlur = gameSettings.reducedFlash ? 0 : 16; ctx.shadowColor = '#ff5a5a';
+    ctx.beginPath(); ctx.arc(0, 0, s.radius + 10 + (1 - t) * 14, 0, Math.PI * 2); ctx.stroke();
+  }
+  if (s.shieldRing > 0) {
+    // Shield absorb: blue ring expands outward.
+    const t = Math.min(1, s.shieldRing / 22);
+    ctx.strokeStyle = `rgba(100,200,255,${0.7 * t})`;
+    ctx.lineWidth = 3;
+    ctx.shadowBlur = gameSettings.reducedFlash ? 0 : 20; ctx.shadowColor = '#64c8ff';
+    ctx.beginPath(); ctx.arc(0, 0, s.radius + 12 + (1 - t) * 12, 0, Math.PI * 2); ctx.stroke();
+  }
   ctx.restore();
 }
 
@@ -227,6 +247,44 @@ function drawDownedOverlay(s) {
   ctx.font = 'bold 10px Courier New';
   ctx.textAlign = 'center';
   ctx.fillText(`${s === ship ? 'P1' : 'P2'} DOWN ${Math.ceil(s.downTimer / 60)}s`, 0, -(s.radius + 24));
+  ctx.restore();
+}
+
+// Edge arrow that points from the active partner toward a downed ship off-screen.
+function drawPartnerHint(s, partner, camObj, vw, vh) {
+  const px = partner.x - camObj.x, py = partner.y - camObj.y;
+  const onScreen = px > 24 && px < vw - 24 && py > 24 && py < vh - 24;
+  if (onScreen) return;
+  const cx = s.x - camObj.x, cy = s.y - camObj.y;
+  const angle = Math.atan2(py - cy, px - cx);
+  const margin = 40;
+  const halfW = Math.max(1, vw / 2 - margin), halfH = Math.max(1, vh / 2 - margin);
+  const ca = Math.abs(Math.cos(angle)), sa = Math.abs(Math.sin(angle));
+  const t = Math.min(ca > 0.0001 ? halfW / ca : Infinity, sa > 0.0001 ? halfH / sa : Infinity);
+  const lx = Math.max(margin, Math.min(vw - margin, cx + Math.cos(angle) * t));
+  const ly = Math.max(margin, Math.min(vh - margin, cy + Math.sin(angle) * t));
+  const dist = Math.round(Math.hypot(partner.x - s.x, partner.y - s.y) / 10);
+  const p = gameSettings.reducedFlash ? 0.4 : 0.5 + 0.5 * Math.sin(Date.now() * 0.01);
+  ctx.save();
+  ctx.translate(camObj.x + lx, camObj.y + ly);
+  ctx.strokeStyle = `rgba(255,170,0,${0.65 + p * 0.3})`;
+  ctx.fillStyle = `rgba(255,170,0,${0.12 + p * 0.1})`;
+  ctx.lineWidth = 2;
+  ctx.shadowBlur = gameSettings.reducedFlash ? 0 : 12;
+  ctx.shadowColor = '#ffaa00';
+  ctx.save();
+  ctx.rotate(angle);
+  ctx.beginPath(); ctx.moveTo(15, 0); ctx.lineTo(-8, -8); ctx.lineTo(-3, 0); ctx.lineTo(-8, 8); ctx.closePath();
+  ctx.fill(); ctx.stroke();
+  ctx.restore();
+  ctx.shadowBlur = 0;
+  ctx.fillStyle = '#ffcc55';
+  ctx.font = 'bold 9px Courier New';
+  ctx.textAlign = 'center';
+  let labelX = 0;
+  if (lx > vw - 100) { ctx.textAlign = 'right'; labelX = 26; }
+  else if (lx < 100) { ctx.textAlign = 'left'; labelX = -26; }
+  ctx.fillText(`${partner === ship ? 'P1' : 'P2'} DOWN · ${dist}m`, labelX, ly < 80 ? 22 : -16);
   ctx.restore();
 }
 
