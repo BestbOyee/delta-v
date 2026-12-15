@@ -78,6 +78,28 @@
         <div class="record"><span class="record-label">Total Kills</span><span class="record-value" id="record-total-kills">0</span></div>
         <div class="record"><span class="record-label">Daily Best</span><span class="record-value" id="record-daily-best">—</span></div>
       </div>
+      <div id="accountPanel">
+        <div id="accountSignedOut">
+          <div class="account-title">PILOT ACCOUNT <span class="account-sub">optional · username and password</span></div>
+          <div class="account-row">
+            <input id="accountUser" maxlength="16" autocomplete="username" spellcheck="false" placeholder="USERNAME" aria-label="Username" />
+            <input id="accountPass" type="password" maxlength="64" autocomplete="current-password" placeholder="PASSWORD" aria-label="Password" />
+          </div>
+          <div class="account-row account-actions">
+            <button class="btn btn-sm" id="accountSignInBtn" type="button">Sign In</button>
+            <button class="btn btn-sm" id="accountSignUpBtn" type="button">Create Account</button>
+          </div>
+        </div>
+        <div id="accountSignedIn" class="hidden">
+          <div class="account-title">PILOT ACCOUNT</div>
+          <div class="account-row account-online">
+            <span class="account-who">SIGNED IN AS <b id="accountName">—</b></span>
+            <span id="accountSync" class="account-sync"></span>
+            <button class="btn btn-sm" id="accountSignOutBtn" type="button">Sign Out</button>
+          </div>
+        </div>
+        <div id="accountStatus" class="account-status"></div>
+      </div>
       <div class="launcher-links">
         <button id="leaderboardBtn" class="launcher-leaderboard-link">🏅 Local Leaderboard</button>
         <button id="archiveBtn" class="launcher-leaderboard-link">📜 Mission Archive</button>
@@ -543,5 +565,7 @@
   <script src="render.js"></script>
   <script src="br.js"></script>
   <script src="game.js"></script>
+  <script src="firebase-config.js"></script>
+  <script src="cloud.js"></script>
 </body>
 </html>

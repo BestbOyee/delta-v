@@ -33,24 +33,28 @@ function loadSettings() {
 
 function saveSettings() {
   localStorage.setItem('deltav_settings', JSON.stringify(gameSettings));
+  if (window.CLOUD) window.CLOUD.touch();
 }
 
 loadSettings();
 
-document.getElementById('thrustSlider').value = gameSettings.thrust;
-document.getElementById('thrustValue').textContent = gameSettings.thrust.toFixed(2);
-document.getElementById('rotationSlider').value = gameSettings.rotSpeed;
-document.getElementById('rotationValue').textContent = gameSettings.rotSpeed.toFixed(3);
-document.getElementById('screenShakeToggle').checked = gameSettings.screenShakeEnabled;
-document.getElementById('colorblindToggle').checked = !!gameSettings.colorblindSafe;
-document.getElementById('reducedFlashToggle').checked = !!gameSettings.reducedFlash;
-document.getElementById('soundToggle').checked = gameSettings.soundEnabled !== false;
-document.getElementById('soundVolumeSlider').value = gameSettings.soundVolume;
-document.getElementById('soundVolumeValue').textContent = gameSettings.soundVolume;
-document.getElementById('fpsToggle').checked = !!gameSettings.showFps;
-document.getElementById('runTimerToggle').checked = !!gameSettings.showRunTimer;
-document.getElementById('controlHintsToggle').checked = gameSettings.showControlHints !== false;
-document.getElementById('pauseOnBlurToggle').checked = gameSettings.pauseOnBlur !== false;
+function refreshSettingsUi() {
+  document.getElementById('thrustSlider').value = gameSettings.thrust;
+  document.getElementById('thrustValue').textContent = gameSettings.thrust.toFixed(2);
+  document.getElementById('rotationSlider').value = gameSettings.rotSpeed;
+  document.getElementById('rotationValue').textContent = gameSettings.rotSpeed.toFixed(3);
+  document.getElementById('screenShakeToggle').checked = gameSettings.screenShakeEnabled;
+  document.getElementById('colorblindToggle').checked = !!gameSettings.colorblindSafe;
+  document.getElementById('reducedFlashToggle').checked = !!gameSettings.reducedFlash;
+  document.getElementById('soundToggle').checked = gameSettings.soundEnabled !== false;
+  document.getElementById('soundVolumeSlider').value = gameSettings.soundVolume;
+  document.getElementById('soundVolumeValue').textContent = gameSettings.soundVolume;
+  document.getElementById('fpsToggle').checked = !!gameSettings.showFps;
+  document.getElementById('runTimerToggle').checked = !!gameSettings.showRunTimer;
+  document.getElementById('controlHintsToggle').checked = gameSettings.showControlHints !== false;
+  document.getElementById('pauseOnBlurToggle').checked = gameSettings.pauseOnBlur !== false;
+}
+refreshSettingsUi();
 
 function applyAccessibilityClasses() {
   document.body.classList.toggle('cb-safe', !!gameSettings.colorblindSafe);
@@ -210,7 +214,7 @@ function loadBindings() {
     } catch (e) { console.error('Bindings load failed', e); }
   }
 }
-function saveBindings() { localStorage.setItem('deltav_bindings', JSON.stringify(controlBindings)); }
+function saveBindings() { localStorage.setItem('deltav_bindings', JSON.stringify(controlBindings)); if (window.CLOUD) window.CLOUD.touch(); }
 loadBindings();
 
 function getBindingScheme(player) {
@@ -483,6 +487,7 @@ function loadProfile() {
 
 function saveProfile() {
   localStorage.setItem('deltav_profile_v2', JSON.stringify(userProfile));
+  if (window.CLOUD) window.CLOUD.touch();
 }
 
 loadProfile();

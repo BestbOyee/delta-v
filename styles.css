@@ -2627,6 +2627,7 @@ body.br-setup-mode #run-mode-desc { margin-top: 2px; max-width: none; }
 
 @media (max-height: 760px) {
   body.br-setup-mode .launcher-links { display: none; }
+  .launcher-footer { display: none; }
 }
 
 @media (max-height: 740px) {
@@ -2780,3 +2781,134 @@ body.touch-on #controls { display: none !important; }
 body.touch-on #brMinimap { bottom: 172px; right: 22px; }
 body.touch-on #brKillFeed { top: 56px; right: 12px; }
 body.touch-on #brHudExtra { top: 12px; right: 12px; }
+
+/* ══════════════════════════════════════════
+   PILOT ACCOUNT (optional, saves to the cloud)
+   ══════════════════════════════════════════ */
+/* Keep the desktop launcher inside a 720 px tall window now that accounts add height. */
+#launcher-container h1 { margin-bottom: 14px; }
+#launcher-records { margin-top: 10px; padding-top: 10px; }
+#accountPanel {
+  margin-top: 12px;
+  padding: 12px 14px;
+  border: 1px solid rgba(0, 255, 255, 0.18);
+  background: rgba(0, 255, 255, 0.025);
+  text-align: left;
+}
+.account-title {
+  font-size: 9px;
+  letter-spacing: 0.22em;
+  color: #ff3366;
+  margin-bottom: 8px;
+}
+.account-sub {
+  color: rgba(0, 255, 255, 0.4);
+  letter-spacing: 0.12em;
+}
+.account-row {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+#accountPanel input {
+  width: 100%;
+  padding: 8px 10px;
+  background: rgba(0, 255, 255, 0.05);
+  border: 1px solid rgba(0, 255, 255, 0.45);
+  color: #00ffff;
+  font-family: inherit;
+  font-size: 13px;
+  letter-spacing: 0.08em;
+  outline: none;
+}
+#accountPanel input::placeholder { color: rgba(0, 255, 255, 0.35); letter-spacing: 0.14em; }
+#accountPanel input:disabled { opacity: 0.55; cursor: not-allowed; }
+#accountPanel input:focus { border-color: rgba(0, 255, 255, 0.85); }
+#launcher-container .account-actions .btn { width: 100%; min-width: 0; padding: 8px 6px; font-size: 11px; letter-spacing: 0.1em; white-space: nowrap; }
+.account-online {
+  grid-template-columns: 1fr auto auto;
+  align-items: center;
+  margin-bottom: 0;
+}
+.account-who {
+  font-size: 10px;
+  letter-spacing: 0.16em;
+  color: rgba(0, 255, 255, 0.6);
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-who b { color: #00ffff; letter-spacing: 0.1em; }
+.account-sync {
+  font-size: 9px;
+  letter-spacing: 0.16em;
+  color: rgba(0, 255, 255, 0.45);
+}
+#launcher-container .account-online .btn { width: auto; padding: 7px 10px; font-size: 10px; letter-spacing: 0.1em; }
+.account-status {
+  font-size: 10px;
+  letter-spacing: 0.05em;
+  color: rgba(0, 255, 255, 0.6);
+}
+.account-status.ok { color: #66ffaa; }
+.account-status.warn { color: #ff8899; }
+.account-status:empty { display: none; }
+body.br-setup-mode #accountPanel { margin-top: 10px; padding: 8px 12px; }
+body.br-setup-mode .account-title { margin-bottom: 6px; }
+body.br-setup-mode .account-row { margin-bottom: 6px; }
+body.br-setup-mode #accountPanel input { padding: 6px 8px; font-size: 12px; }
+@media (max-width: 480px) {
+  .account-sub { display: none; }
+  .account-row:not(.account-online) { grid-template-columns: 1fr; }
+  .account-actions { grid-template-columns: 1fr 1fr; }
+  .account-online { grid-template-columns: 1fr auto; }
+  .account-online .account-sync { display: none; }
+}
+
+/* ══════════════════════════════════════════
+   MOBILE: compact launcher so it fits on a phone screen
+   ══════════════════════════════════════════ */
+@media (max-width: 560px) {
+  #launcher-screen { padding: 6px; }
+  #launcher-container { padding: 12px 14px; width: 100%; max-width: 100%; }
+  #launcher-container h1 { font-size: 34px; letter-spacing: 0.22em; margin-bottom: 10px; }
+  #launcher-container .menu-options { gap: 6px; }
+  #launcher-container .menu-options > .btn { padding: 9px 12px; font-size: 13px; }
+  #launcher-records { gap: 14px; margin-top: 10px; padding-top: 8px; }
+  #launcher-records .record-value { font-size: 15px; }
+  .launcher-footer, .launcher-note, .launcher-links { display: none; }
+
+  body.br-setup-mode #launcher-container { padding: 10px 12px; }
+  body.br-setup-mode #launcher-container h1 { font-size: 32px; margin-bottom: 8px; }
+  body.br-setup-mode #launcher-container .menu-options { gap: 6px; }
+  body.br-setup-mode #launcher-container .menu-options > .btn { padding: 8px 12px; font-size: 12px; }
+  body.br-setup-mode #brSetup { width: 100%; padding: 10px; }
+  body.br-setup-mode .br-field-grid { grid-template-columns: 1fr 1fr; gap: 6px; }
+  body.br-setup-mode .br-field { margin-bottom: 4px; }
+  body.br-setup-mode .br-field input { padding: 6px; font-size: 11px; }
+  body.br-setup-mode .br-setup-title { margin-bottom: 4px; }
+  body.br-setup-mode .br-setup-actions { margin: 0 0 4px; }
+  body.br-setup-mode .br-setup-actions .btn { padding: 6px 4px; font-size: 10px; }
+  body.br-setup-mode .br-hint { display: none; }
+  body.br-setup-mode .br-servers-wrap { flex-direction: row; align-items: center; gap: 6px; margin-bottom: 4px; }
+  body.br-setup-mode #brLobbyList { max-height: 60px; margin-bottom: 4px; }
+
+  /* Selects: full width, less height, and no overlap with the mode text */
+  .mode-select-col { width: 100%; }
+  #gameModeSelect, #runModeSelect { width: 100%; padding: 8px 10px; font-size: 12px; }
+  .mode-select-row { gap: 6px; }
+  .mode-label { margin-bottom: 3px; font-size: 9px; }
+  #run-mode-desc { margin-top: 0; font-size: 9px; }
+
+  /* Account: one compact block, title hidden on small screens */
+  #accountPanel { margin-top: 10px; padding: 8px 10px; }
+  .account-title { display: none; }
+  #accountPanel .account-row { grid-template-columns: 1fr 1fr; gap: 6px; margin-bottom: 6px; }
+  #accountPanel input { padding: 7px 8px; font-size: 12px; }
+  #launcher-container .account-actions .btn { padding: 7px 4px; font-size: 11px; letter-spacing: 0.04em; }
+  .account-online { grid-template-columns: 1fr auto; }
+  .account-online .account-sync { display: none; }
+  .account-status { font-size: 9px; line-height: 1.35; }
+}
