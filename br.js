@@ -12,6 +12,13 @@ const BR_DAMAGE = 12;
 const BR_FIRE_COOLDOWN = 14;
 const BR_SPEED_CAP = 11;
 const BR_SEND_STATE_MS = 90;
+const BR_WEAK_MS = 8000;          // silence before a player shows as a weak link
+const BR_DROP_MS = 22000;         // silence before a player counts as destroyed
+const BR_LOBBY_DROP_MS = 15000;   // silence before a lobby player is removed
+const BR_NO_LINK_ABORT_MS = 20000; // no server at all for this long aborts the match
+const BR_RETRY_BASE_MS = 1500;
+const BR_RETRY_MAX_MS = 15000;
+const BR_MAX_BOTS = 3;
 const BR_ZONE_PHASES = [
   { hold: 20, shrink: 30, to: 0.68, dmg: 4 },
   { hold: 15, shrink: 30, to: 0.52, dmg: 6 },
@@ -61,6 +68,13 @@ const brState = {
   eliminated: false,
   spectateId: '',
   remoteBullets: [],
+  bots: new Map(),            // host only: simulated bot ships
+  botBullets: [],
+  botSentAt: 0,
+  feed: [],                   // short kill messages on screen
+  feedSig: '',
+  noLinkSince: 0,
+  ping: 0,
   selfKills: 0,
   startedAlive: 0,
   zoneTick: 0,
@@ -184,6 +198,12 @@ function brBuildSetup() {
   brBy('brJoinBtn').addEventListener('click', brJoinLobby);
   brBy('brLeaveLobbyBtn').addEventListener('click', () => brDisconnect(true));
   brBy('brStartBtn').addEventListener('click', () => brHostStartMatch());
+  brBy('brReadyBtn').addEventListener('click', brToggleReady);
+  brBy('brAddBotBtn').addEventListener('click', brAddBot);
+  brBy('brRemoveBotBtn').addEventListener('click', brRemoveBot);
+  brBy('brCancelCountdownBtn').addEventListener('click', () => {
+    if (brIsHost()) brCancelCountdown(true);
+  });
   brBy('brCopyRoom').addEventListener('click', () => {
     const room = brState.room || brPrefs.room;
     brCopyText(room, 'ROOM CODE COPIED');
@@ -242,6 +262,8 @@ function brSetConnectedUi(connected) {
   if (brBy('brRoomLine')) brBy('brRoomLine').classList.toggle('hidden', !connected);
   if (brBy('brCopyRoom')) brBy('brCopyRoom').disabled = !connected;
   if (brBy('brCopyLink')) brBy('brCopyLink').disabled = !connected;
+  if (brBy('brReadyBtn')) brBy('brReadyBtn').classList.toggle('hidden', !connected);
+  if (brBy('brBotRow')) brBy('brBotRow').classList.toggle('hidden', !connected);
 }
 
 function brRenderServers() {
@@ -281,21 +303,40 @@ function brRenderLobby() {
     }
     for (const p of players) {
       const row = document.createElement('div');
-      row.className = 'br-lobby-row' + (p.self ? ' is-self' : '');
+      row.className = 'br-lobby-row' + (p.self ? ' is-self' : '') + (p.weak ? ' is-weak' : '');
       const name = document.createElement('span');
       name.className = 'br-lobby-name';
       name.textContent = p.name + (p.self ? ' (YOU)' : '');
       const tags = document.createElement('span');
       tags.className = 'br-lobby-tags';
-      if (p.id === brState.hostId) tags.textContent = 'HOST';
-      else if (brState.status === 'live' && p.inMatch) tags.textContent = p.alive ? 'ALIVE' : 'OUT';
+      const labels = [];
+      let tone = '';
+      if (p.bot) { labels.push('BOT'); tone = 'bot'; }
+      else if (p.id === brState.hostId) labels.push('HOST');
+      else if (brState.status === 'lobby') { labels.push(p.ready ? 'READY' : 'NOT READY'); tone = p.ready ? 'ready' : 'wait'; }
+      if (brState.status === 'live' && p.inMatch) labels.push(p.alive ? (p.weak ? 'WEAK LINK' : 'ALIVE') : 'OUT');
+      if (brState.status === 'lobby' && p.weak) labels.push('WEAK LINK');
+      tags.textContent = labels.join(' · ');
+      tags.dataset.tone = tone;
       row.appendChild(name); row.appendChild(tags);
       list.appendChild(row);
     }
   }
 
+  const selfP = brSelf();
+  const others = brSortedPlayers().filter(p => !p.self && !p.bot);
+  const allReady = others.every(p => p.ready);
   if (brBy('brStartBtn')) {
-    brBy('brStartBtn').disabled = !(isHost && brState.status === 'lobby');
+    brBy('brStartBtn').disabled = !(isHost && brState.status === 'lobby' && allReady);
+  }
+  if (brBy('brReadyBtn')) {
+    const canReady = !!selfP && !isHost && brState.status === 'lobby';
+    brBy('brReadyBtn').classList.toggle('hidden', !canReady);
+    brBy('brReadyBtn').textContent = selfP && selfP.ready ? 'NOT READY' : 'READY';
+    brBy('brReadyBtn').classList.toggle('is-ready', !!(selfP && selfP.ready));
+  }
+  if (brBy('brBotRow')) {
+    brBy('brBotRow').classList.toggle('hidden', !(isHost && brState.status === 'lobby'));
   }
   if (brBy('brLobbyHint')) {
     if (brState.status === 'offline') brBy('brLobbyHint').textContent = 'Click Start Lobby to make a new room code. Friends type the code, or open your invite link.';
@@ -339,40 +380,98 @@ function brOpenLobby(room, joinedByCode) {
   brSetStatus((joinedByCode ? 'JOINING ROOM ' : 'OPENING ROOM ') + brState.room, 'warn');
   brRenderLobby();
 
-  for (const key of BR_MESH) {
-    const broker = BR_BROKERS[key];
-    const client = { key, name: broker.name, connected: false, mqtt: null };
-    const mqtt = new MqttLite({
-      url: broker.url,
-      username: broker.username || '',
-      password: broker.password || '',
-      clientId: 'deltav-' + brState.clientId + '-' + key,
-      keepalive: 30,
-      onConnect: () => brOnBrokerConnect(client),
-      onMessage: brOnMessage,
-      onError: () => {},
-      onClose: () => brOnBrokerClose(client),
-    });
-    client.mqtt = mqtt;
-    brState.clients.push(client);
-    mqtt.connect();
-  }
+  brState.noLinkSince = 0;
+  brWarnLink(false);
+  for (const key of BR_MESH) brState.clients.push(brMakeClient(key));
   brRenderServers();
+}
+
+function brMakeClient(key) {
+  const broker = BR_BROKERS[key];
+  const client = { key, name: broker.name, connected: false, mqtt: null, rtt: 0, tries: 0, retryTimer: 0 };
+  const mqtt = new MqttLite({
+    url: broker.url,
+    username: broker.username || '',
+    password: broker.password || '',
+    // A fresh suffix stops a stale session from blocking a fast retry.
+    clientId: 'deltav-' + brState.clientId + '-' + key + '-' + Math.random().toString(36).slice(2, 6),
+    keepalive: 30,
+    onConnect: () => brOnBrokerConnect(client),
+    onMessage: brOnMessage,
+    onError: () => {},
+    onClose: () => brOnBrokerClose(client),
+    onPong: rtt => { client.rtt = rtt; },
+  });
+  client.mqtt = mqtt;
+  mqtt.connect();
+  return client;
+}
+
+function brRetryClient(client) {
+  client.retryTimer = 0;
+  if (brState.leaving || brState.status === 'offline' || client.connected) return;
+  const at = brState.clients.indexOf(client);
+  if (at < 0) return;
+  const tries = client.tries;
+  const old = client.mqtt;
+  if (old) { try { old.closed = true; old.end(); } catch (e) { /* ignore */ } }
+  const fresh = brMakeClient(client.key);
+  fresh.tries = tries;
+  brState.clients[at] = fresh;
+  brRenderServers();
+}
+
+function brWarnLink(on) {
+  const el = brBy('brLinkWarn');
+  if (el) el.classList.toggle('hidden', !on);
+}
+
+// A short gap on one network is normal. A gap on every network keeps the match
+// running for a while, then aborts it if nothing comes back.
+function brLinkWatch() {
+  if (brState.leaving || brState.status === 'offline') return;
+  if (brAnyConnected()) { brState.noLinkSince = 0; brWarnLink(false); return; }
+  if (!brState.noLinkSince) brState.noLinkSince = Date.now();
+  brWarnLink(true);
+  if (Date.now() - brState.noLinkSince > BR_NO_LINK_ABORT_MS) {
+    brState.noLinkSince = 0;
+    brWarnLink(false);
+    brGoOffline();
+  }
 }
 
 function brAnnounceJoin() {
   const self = brState.players.get(brState.clientId);
   if (!self) return;
-  brSend({ t: 'j', id: brState.clientId, n: brState.name, at: self.joinAt });
+  brSend({ t: 'j', id: brState.clientId, n: brState.name, at: self.joinAt, rd: self.ready ? 1 : 0 });
+}
+
+// The host repeats the bot names so the other clients do not time them out.
+function brAnnounceBots() {
+  if (!brIsHost()) return;
+  for (const p of brState.players.values()) {
+    if (!p.bot) continue;
+    p.lastSeen = Date.now();
+    brSend({ t: 'j', id: p.id, n: p.name, at: p.joinAt, bot: 1, rd: 1 });
+  }
 }
 
 function brOnBrokerConnect(client) {
   if (brState.leaving) return;
   client.connected = true;
+  client.tries = 0;
+  if (client.retryTimer) { clearTimeout(client.retryTimer); client.retryTimer = 0; }
   client.mqtt.subscribe(brState.topic);
+  brState.noLinkSince = 0;
+  brWarnLink(false);
   const first = brState.status === 'connecting';
   if (first) brState.status = 'lobby';
-  if (brState.status === 'lobby' || brState.status === 'ended') brAnnounceJoin();
+  if (brState.status === 'lobby' || brState.status === 'ended') {
+    brAnnounceJoin();
+    brAnnounceBots();
+  }
+  // Back from a gap: send our position at once so the others see us again.
+  if (brState.status === 'live' || brState.status === 'countdown') brSendState(true);
   brRecomputeHost();
   const up = brRenderServers();
   brSetStatus('ONLINE — ' + up + ' OF ' + BR_MESH.length + ' SERVERS', 'good');
@@ -381,27 +480,41 @@ function brOnBrokerConnect(client) {
     brStartTimer(() => {
       if (brState.status !== 'lobby') return;
       brAnnounceJoin();
+      if (brIsHost()) brAnnounceBots();
     }, 2000);
     brStartTimer(brPrunePlayers, 3000);
+    brStartTimer(brLinkWatch, 1000);
   }
   brRenderLobby();
 }
 
 function brOnBrokerClose(client) {
   client.connected = false;
+  client.rtt = 0;
   if (brState.leaving) return;
   const up = brRenderServers();
-  if (brAnyConnected()) {
-    brSetStatus('ONLINE — ' + up + ' OF ' + BR_MESH.length + ' SERVERS', up ? 'good' : 'warn');
-    return;
-  }
-  brGoOffline();
+  if (up > 0) brSetStatus('ONLINE — ' + up + ' OF ' + BR_MESH.length + ' SERVERS', 'good');
+  else brWarnLink(true);
+  if (client.retryTimer) clearTimeout(client.retryTimer);
+  const tries = client.tries = (client.tries || 0) + 1;
+  const delay = Math.min(BR_RETRY_MAX_MS, BR_RETRY_BASE_MS * Math.pow(2, Math.min(5, tries - 1)));
+  client.retryTimer = setTimeout(() => brRetryClient(client), delay);
 }
 
 function brGoOffline() {
   brState.status = 'offline';
+  for (const c of brState.clients) {
+    if (c.retryTimer) clearTimeout(c.retryTimer);
+    try { c.mqtt.end(); } catch (e) { /* ignore */ }
+  }
   brState.clients = [];
   brState.players.clear();
+  brState.bots.clear();
+  brState.botBullets.length = 0;
+  brState.feed = [];
+  brBy('brKillFeed') && (brBy('brKillFeed').innerHTML = '');
+  brBy('brCancelCountdownBtn') && brBy('brCancelCountdownBtn').classList.add('hidden');
+  brWarnLink(false);
   brClearTimers();
   brRenderServers();
   brSetConnectedUi(false);
@@ -430,8 +543,18 @@ function brDisconnect(intentional) {
     if (brState.status === 'lobby') brSend({ t: 'l', id: brState.clientId });
     if ((brState.status === 'live' || brState.status === 'ended') && !brState.eliminated) brSend({ t: 'd', m: brState.matchId, id: brState.clientId, by: 'left' });
   }
-  for (const c of brState.clients) { try { c.mqtt.end(); } catch (e) { /* ignore */ } }
+  for (const c of brState.clients) {
+    if (c.retryTimer) clearTimeout(c.retryTimer);
+    try { c.mqtt.end(); } catch (e) { /* ignore */ }
+  }
   brState.clients = [];
+  brState.bots.clear();
+  brState.botBullets.length = 0;
+  brState.feed = [];
+  brState.feedSig = '';
+  brBy('brKillFeed') && (brBy('brKillFeed').innerHTML = '');
+  brBy('brCancelCountdownBtn') && brBy('brCancelCountdownBtn').classList.add('hidden');
+  brWarnLink(false);
   brClearTimers();
   brState.players.clear();
   brState.status = 'offline';
@@ -466,13 +589,28 @@ function brClearTimers() {
 }
 
 // ── Messages ──────────────────────────────
-function brSend(obj) {
+function brPrimaryClient() {
+  for (const key of BR_MESH) {
+    const c = brState.clients.find(x => x.key === key && x.connected);
+    if (c) return c;
+  }
+  return null;
+}
+
+// Rare and important messages go out on every open network. The fast position
+// updates take the first open network only, which keeps traffic low. If that
+// one fails, the send falls back to all of them.
+function brSend(obj, primaryOnly) {
   if (!brAnyConnected()) return false;
   brState.msgSeq++;
   obj.mid = brState.clientId + '-' + brState.msgSeq;
   brState.seen[obj.mid] = Date.now();
   const text = JSON.stringify(obj);
   let sent = false;
+  if (primaryOnly) {
+    const c = brPrimaryClient();
+    if (c && c.mqtt.publish(brState.topic, text)) return true;
+  }
   for (const c of brState.clients) {
     if (c.connected && c.mqtt.publish(brState.topic, text)) sent = true;
   }
@@ -503,7 +641,10 @@ function brOnMessage(topic, text) {
   if (msg.t === 'j') brOnJoin(msg);
   else if (msg.t === 'l') brOnLeave(msg);
   else if (msg.t === 'c') brOnCountdown(msg);
+  else if (msg.t === 'x') brOnCancelStart(msg);
+  else if (msg.t === 'r') brOnReady(msg);
   else if (msg.t === 's') brOnState(msg);
+  else if (msg.t === 'bs') brOnBotStates(msg);
   else if (msg.t === 'b') brOnShot(msg);
   else if (msg.t === 'h') brOnHit(msg);
   else if (msg.t === 'd') brOnDead(msg);
@@ -514,16 +655,28 @@ function brOnJoin(msg) {
   if (msg.id === brState.clientId) return;
   if (brState.status !== 'lobby' && brState.status !== 'ended') return;
   const p = brState.players.get(msg.id);
+  let added = false;
   if (p) {
     p.lastSeen = Date.now();
     if (msg.n) p.name = brCleanName(msg.n);
   } else {
+    added = true;
     brState.players.set(msg.id, {
       id: msg.id, name: brCleanName(msg.n), joinAt: Number(msg.at) || Date.now(),
-      self: false, alive: false, inMatch: false, hull: BR_MAX_HULL, kills: 0, lastSeen: Date.now()
+      self: false, alive: false, inMatch: false, hull: BR_MAX_HULL, kills: 0, lastSeen: Date.now(),
+      bot: !!msg.bot, ready: !!msg.rd || !!msg.bot
     });
   }
+  if (p && msg.bot) p.bot = true;
+  if (p && typeof msg.rd !== 'undefined') p.ready = !!msg.rd;
+  if (p) p.weak = false;
   brRecomputeHost();
+  // Say hello back at once, so a player who just joined sees us without
+  // waiting for the slow repeat.
+  if (added && (brState.status === 'lobby' || brState.status === 'ended') && !brState.leaving) {
+    brAnnounceJoin();
+    brAnnounceBots();
+  }
   brRenderLobby();
 }
 
@@ -545,7 +698,8 @@ function brOnLeave(msg) {
 }
 
 function brRecomputeHost() {
-  const sorted = brSortedPlayers().filter(p => p.self || (Date.now() - p.lastSeen < 8000));
+  // Bots never take the host role.
+  const sorted = brSortedPlayers().filter(p => !p.bot && (p.self || (Date.now() - p.lastSeen < BR_LOBBY_DROP_MS)));
   brState.hostId = sorted.length ? sorted[0].id : '';
 }
 
@@ -558,10 +712,15 @@ function brPrunePlayers() {
     let changed = false;
     for (const p of brState.players.values()) {
       if (p.self || !p.inMatch) continue;
-      if (p.alive && now - p.lastSeen > 10000) {
+      if (!p.alive) continue;
+      const silent = now - p.lastSeen;
+      if (p.bot && brIsHost()) continue; // the host keeps its own bots fresh
+      if (silent > BR_WEAK_MS && !p.weak) { p.weak = true; changed = true; }
+      if (silent > BR_DROP_MS) {
         p.alive = false;
         p.hull = 0;
         p.deadNoted = true;
+        brAddFeed('LINK LOST ✦ ' + p.name, false);
         changed = true;
       }
     }
@@ -572,7 +731,8 @@ function brPrunePlayers() {
   let changed = false;
   for (const [id, p] of brState.players) {
     if (p.self) continue;
-    if (now - p.lastSeen > 8000) {
+    if (p.bot && brIsHost()) continue;
+    if (now - p.lastSeen > BR_LOBBY_DROP_MS) {
       brState.players.delete(id);
       changed = true;
     }
@@ -582,9 +742,55 @@ function brPrunePlayers() {
 
 function brIsHost() { return !!brState.hostId && brState.hostId === brState.clientId; }
 
+function brToggleReady() {
+  if (brState.status !== 'lobby') return;
+  const self = brSelf();
+  if (!self) return;
+  self.ready = !self.ready;
+  brSend({ t: 'r', id: brState.clientId, r: self.ready ? 1 : 0 });
+  brRenderLobby();
+}
+
+function brOnReady(msg) {
+  const p = brState.players.get(msg.id);
+  if (!p) return;
+  p.ready = !!msg.r;
+  p.lastSeen = Date.now();
+  p.weak = false;
+  brRenderLobby();
+}
+
+function brAddBot() {
+  if (!brIsHost() || brState.status !== 'lobby') return;
+  const bots = [...brState.players.values()].filter(p => p.bot);
+  if (bots.length >= BR_MAX_BOTS) { showToast('BOT LIMIT REACHED'); return; }
+  let n = 1;
+  while (brState.players.has('bot' + n)) n++;
+  const id = 'bot' + n;
+  const now = Date.now();
+  brState.players.set(id, {
+    id, name: 'BOT ' + n, joinAt: now, self: false, bot: true, ready: true,
+    alive: false, inMatch: false, hull: BR_MAX_HULL, kills: 0, lastSeen: now
+  });
+  brSend({ t: 'j', id, n: 'BOT ' + n, at: now, bot: 1, rd: 1 });
+  brRenderLobby();
+}
+
+function brRemoveBot() {
+  if (!brIsHost() || brState.status !== 'lobby') return;
+  const bots = [...brState.players.values()].filter(p => p.bot);
+  if (!bots.length) { showToast('NO BOTS IN THE ROOM'); return; }
+  const bot = bots[bots.length - 1];
+  brState.players.delete(bot.id);
+  brSend({ t: 'l', id: bot.id });
+  brRenderLobby();
+}
+
 function brHostStartMatch() {
   if (!brIsHost() || brState.status !== 'lobby') return;
   const list = brSortedPlayers();
+  const waiting = list.filter(p => !p.self && !p.bot && !p.ready);
+  if (waiting.length) { showToast('WAITING FOR ' + waiting.map(p => p.name).join(' + ')); return; }
   const m = 'm' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5);
   const at = Date.now() + 5000;
   const count = Math.max(1, list.length);
@@ -624,7 +830,11 @@ function brOnCountdown(msg) {
 
   launcherScreen.classList.add('hidden');
   brBy('brCountdown').classList.remove('hidden');
+  brBy('brCancelCountdownBtn').classList.toggle('hidden', !brIsHost());
   brBy('brResults').classList.add('hidden');
+  brState.feed = [];
+  brState.feedSig = '';
+  if (brBy('brKillFeed')) brBy('brKillFeed').innerHTML = '';
   brRenderLobby();
   const tick = () => {
     const left = Math.ceil((brState.matchStartAt - Date.now()) / 1000);
@@ -649,9 +859,300 @@ function brBeginMatch() {
   brState.eliminated = false;
   brBuildZonePlan(brState.matchId);
   brState.zone = brZoneNow();
+  brState.bots.clear();
+  brState.botBullets.length = 0;
+  brBy('brCancelCountdownBtn').classList.add('hidden');
+  if (brIsHost()) brBuildBots();
   const spawn = (brState.spawns || []).find(s => s.id === brState.clientId) || { x: 2500, y: 2500 };
   startBrRun(spawn);
   brRenderLobby();
+}
+
+// Back to the lobby before the match starts. The host sends this.
+function brCancelCountdown(sendIt) {
+  if (brState.status !== 'countdown') return;
+  if (sendIt) brSend({ t: 'x', m: brState.matchId });
+  brState.status = brAnyConnected() ? 'lobby' : 'offline';
+  brState.matchId = '';
+  brState.matchIds = [];
+  brState.spawns = null;
+  brState.bots.clear();
+  brState.botBullets.length = 0;
+  brBy('brCountdown').classList.add('hidden');
+  brBy('brCancelCountdownBtn').classList.add('hidden');
+  brBy('brResults').classList.add('hidden');
+  launcherScreen.classList.remove('hidden');
+  for (const p of brState.players.values()) {
+    if (p.self) continue;
+    p.inMatch = false; p.alive = false; p.hull = BR_MAX_HULL; p.kills = 0;
+  }
+  showToast('COUNTDOWN CANCELLED');
+  if (brState.status === 'lobby') brAnnounceJoin();
+  brRenderLobby();
+}
+
+function brOnCancelStart(msg) {
+  if (brState.status !== 'countdown') return;
+  if (msg.m && brState.matchId && msg.m !== brState.matchId) return;
+  brCancelCountdown(false);
+}
+
+// ── Kill feed ─────────────────────────────
+function brKillerName(id) {
+  if (!id) return 'LINK LOST';
+  if (id === 'zone') return 'ZONE';
+  if (id === 'left') return 'LEFT';
+  return brPlayerName(id) || 'UNKNOWN';
+}
+
+function brAddFeed(text, isSelf) {
+  brState.feed.push({ text, isSelf: !!isSelf, until: Date.now() + 5200 });
+  while (brState.feed.length > 4) brState.feed.shift();
+  brRenderFeed();
+}
+
+function brRenderFeed() {
+  const box = brBy('brKillFeed');
+  if (!box) return;
+  const now = Date.now();
+  const live = brState.feed.filter(f => f.until > now);
+  brState.feed = live;
+  const sig = live.map(f => (f.isSelf ? '1' : '0') + f.text).join('|');
+  if (sig === brState.feedSig) return;
+  brState.feedSig = sig;
+  box.innerHTML = '';
+  for (const f of live) {
+    const row = document.createElement('div');
+    row.className = 'br-feed-row' + (f.isSelf ? ' is-self' : '');
+    const parts = f.text.split(' ✦ ');
+    const who = document.createElement('b');
+    who.textContent = parts[0];
+    row.appendChild(who);
+    row.appendChild(document.createTextNode(' ✦ ' + (parts[1] || '')));
+    box.appendChild(row);
+  }
+}
+
+// ── Bots (the host runs them, the others see them as remote ships) ──
+function brBuildBots() {
+  brState.bots.clear();
+  for (const id of brState.matchIds) {
+    const p = brState.players.get(id);
+    if (!p || !p.bot) continue;
+    const sp = (brState.spawns || []).find(s => s.id === id) || { x: 2500, y: 2500 };
+    brState.bots.set(id, {
+      id, x: Number(sp.x) || 2500, y: Number(sp.y) || 2500, vx: 0, vy: 0,
+      angle: Math.atan2(2500 - (Number(sp.y) || 2500), 2500 - (Number(sp.x) || 2500)),
+      hull: BR_MAX_HULL, cooldown: 0, alive: true, kills: 0, zoneTick: 0,
+      armAt: Date.now() + 2500
+    });
+    p.x = Number(sp.x) || 2500;
+    p.y = Number(sp.y) || 2500;
+    p.tx = p.x; p.ty = p.y;
+    p.angle = 0; p.ta = 0;
+    p.alive = true; p.inMatch = true; p.hull = BR_MAX_HULL; p.kills = 0; p.deadNoted = false; p.lastSeen = Date.now();
+  }
+}
+
+function brBotTarget(botId) {
+  const bot = brState.bots.get(botId);
+  if (!bot) return null;
+  let best = null, bestD = Infinity;
+  for (const p of brState.players.values()) {
+    if (p.id === botId) continue;
+    const alive = p.self ? (!brState.eliminated && brState.status === 'live') : p.alive;
+    if (!alive) continue;
+    const px = p.self ? ship.x : p.x, py = p.self ? ship.y : p.y;
+    if (px == null) continue;
+    const d = Math.hypot(px - bot.x, py - bot.y);
+    if (d < bestD) { bestD = d; best = { x: px, y: py, id: p.id }; }
+  }
+  return best;
+}
+
+function brDamageBot(id, amount, by) {
+  const bot = brState.bots.get(id);
+  if (!bot || !bot.alive) return;
+  const dmg = brClamp(Number(amount) || 0, 0, 30);
+  if (dmg <= 0) return;
+  bot.hull = Math.max(0, bot.hull - dmg);
+  const p = brState.players.get(id);
+  if (p) p.hull = bot.hull;
+  if (bot.hull <= 0) brBotDown(bot, String(by || ''));
+}
+
+function brBotDown(bot, by) {
+  if (!bot.alive) return;
+  bot.alive = false;
+  bot.hull = 0;
+  const p = brState.players.get(bot.id);
+  if (p) { p.alive = false; p.hull = 0; p.deadNoted = true; }
+  brSend({ t: 'd', m: brState.matchId, id: bot.id, by: by || '' });
+  const killerBot = brState.bots.get(by);
+  if (killerBot) killerBot.kills++;
+  brAddFeed(brKillerName(by) + ' ✦ ' + (p ? p.name : bot.id), by === brState.clientId);
+  brUpdateHud(true);
+  brCheckEnd();
+}
+
+function brOnBotStates(msg) {
+  if (!brActive || brState.status !== 'live') return;
+  if (msg.m && msg.m !== brState.matchId) return;
+  if (!Array.isArray(msg.b)) return;
+  if (brIsHost() && brState.bots.size) return; // the host already has the truth
+  for (const b of msg.b) {
+    if (!b || typeof b.id !== 'string') continue;
+    let p = brState.players.get(b.id);
+    if (!p) {
+      p = { id: b.id, name: brCleanName('BOT'), joinAt: Date.now(), self: false, bot: true, kills: 0, inMatch: true };
+      brState.players.set(b.id, p);
+    }
+    p.bot = true;
+    const nx = Number(b.x) || 0, ny = Number(b.y) || 0;
+    if (p.x == null || Math.hypot(nx - p.x, ny - p.y) > 600) { p.x = nx; p.y = ny; }
+    p.tx = nx; p.ty = ny;
+    p.ta = Number(b.a) || 0;
+    p.hull = brClamp(Number(b.h) || 0, 0, BR_MAX_HULL);
+    p.kills = Math.max(0, Number(b.k) || 0);
+    p.alive = true; p.inMatch = true; p.weak = false;
+    p.lastSeen = Date.now();
+  }
+}
+
+function brUpdateBots() {
+  if (!brIsHost() || brState.status !== 'live') return;
+  if (!brState.bots.size) brBuildBots();
+  const z = brState.zone;
+  const homeX = WORLD_W / 2, homeY = WORLD_H / 2;
+  for (const bot of brState.bots.values()) {
+    if (!bot.alive) continue;
+    const near = brBotTarget(bot.id);
+    let tx = near ? near.x : homeX, ty = near ? near.y : homeY;
+    const outside = !!(z && Math.hypot(bot.x - z.cx, bot.y - z.cy) > z.r * 0.8);
+    if (outside && z) { tx = z.cx; ty = z.cy; }
+    const dx = tx - bot.x, dy = ty - bot.y;
+    const dist = Math.hypot(dx, dy) || 1;
+    const want = Math.atan2(dy, dx);
+    let da = want - bot.angle;
+    while (da > Math.PI) da -= Math.PI * 2;
+    while (da < -Math.PI) da += Math.PI * 2;
+    bot.angle += brClamp(da, -0.065, 0.065);
+    let push = 0;
+    if (outside) push = 1;
+    else if (dist > 380) push = 1;
+    else if (dist < 250) push = -0.7;
+    if (push > 0) { bot.vx += Math.cos(bot.angle) * 0.15; bot.vy += Math.sin(bot.angle) * 0.15; }
+    else if (push < 0) { bot.vx -= Math.cos(bot.angle) * 0.09; bot.vy -= Math.sin(bot.angle) * 0.09; }
+    bot.vx *= 0.985; bot.vy *= 0.985;
+    const sp = Math.hypot(bot.vx, bot.vy);
+    const cap = BR_SPEED_CAP * 0.9;
+    if (sp > cap) { bot.vx = (bot.vx / sp) * cap; bot.vy = (bot.vy / sp) * cap; }
+    bot.x = brClamp(bot.x + bot.vx, 40, WORLD_W - 40);
+    bot.y = brClamp(bot.y + bot.vy, 40, WORLD_H - 40);
+    if (bot.cooldown > 0) bot.cooldown--;
+    if (near && !outside && bot.cooldown <= 0 && Math.abs(da) < 0.12 && dist < 800 && Date.now() > bot.armAt) {
+      bot.cooldown = BR_FIRE_COOLDOWN + 16;
+      // A little aim error keeps the bots beatable.
+      const aim = bot.angle + (Math.random() - 0.5) * 0.09;
+      const bx = bot.x + Math.cos(aim) * 20;
+      const by = bot.y + Math.sin(aim) * 20;
+      const bvx = bot.vx + Math.cos(aim) * 15;
+      const bvy = bot.vy + Math.sin(aim) * 15;
+      brState.botBullets.push({ x: bx, y: by, vx: bvx, vy: bvy, life: 75, owner: bot.id });
+      brSend({ t: 'b', m: brState.matchId, id: bot.id, x: Math.round(bx), y: Math.round(by), vx: Math.round(bvx * 10) / 10, vy: Math.round(bvy * 10) / 10, d: BR_DAMAGE });
+    }
+    if (z && Math.hypot(bot.x - z.cx, bot.y - z.cy) > z.r) {
+      bot.zoneTick++;
+      if (bot.zoneTick >= 30) {
+        bot.zoneTick = 0;
+        bot.hull = Math.max(0, bot.hull - z.dmg * 0.5);
+        if (bot.hull <= 0) brBotDown(bot, 'zone');
+      }
+    } else bot.zoneTick = 0;
+
+    const p = brState.players.get(bot.id);
+    if (p) {
+      p.x = bot.x; p.y = bot.y; p.tx = bot.x; p.ty = bot.y;
+      p.angle = bot.angle; p.ta = bot.angle;
+      p.hull = bot.hull; p.alive = bot.alive; p.kills = bot.kills;
+      p.lastSeen = Date.now();
+    }
+  }
+
+  // Bot rounds hit the host's ship and the other bots.
+  for (let i = brState.botBullets.length - 1; i >= 0; i--) {
+    const b = brState.botBullets[i];
+    b.x += b.vx; b.y += b.vy; b.life--;
+    if (b.life <= 0 || b.x < 0 || b.x > WORLD_W || b.y < 0 || b.y > WORLD_H) { brState.botBullets.splice(i, 1); continue; }
+    if (!brState.eliminated && Math.hypot(b.x - ship.x, b.y - ship.y) < ship.radius + 12) {
+      brState.botBullets.splice(i, 1);
+      brApplyDamage(BR_DAMAGE, b.owner);
+      continue;
+    }
+    let hit = null;
+    for (const other of brState.bots.values()) {
+      if (!other.alive || other.id === b.owner) continue;
+      if (Math.hypot(b.x - other.x, b.y - other.y) < 27) { hit = other; break; }
+    }
+    if (hit) {
+      brState.botBullets.splice(i, 1);
+      brDamageBot(hit.id, BR_DAMAGE, b.owner);
+    }
+  }
+
+  const now = performance.now();
+  if (now - (brState.botSentAt || 0) > 110) {
+    brState.botSentAt = now;
+    const list = [];
+    for (const bot of brState.bots.values()) {
+      if (!bot.alive) continue;
+      list.push({
+        id: bot.id, x: Math.round(bot.x), y: Math.round(bot.y),
+        a: Math.round(bot.angle * 100) / 100, h: Math.round(bot.hull), k: bot.kills
+      });
+    }
+    if (list.length) brSend({ t: 'bs', m: brState.matchId, b: list }, true);
+  }
+}
+
+// ── Zone map ──────────────────────────────
+function brDrawMinimap() {
+  const cv = brBy('brMinimap');
+  if (!cv || !cv.getContext) return;
+  const g = cv.getContext('2d');
+  const S = cv.width;
+  const k = S / WORLD_W;
+  g.clearRect(0, 0, S, S);
+  g.fillStyle = 'rgba(5,5,12,0.72)';
+  g.fillRect(0, 0, S, S);
+  g.strokeStyle = 'rgba(0,255,255,0.22)';
+  g.lineWidth = 1;
+  g.strokeRect(0.5, 0.5, S - 1, S - 1);
+  const z = brState.zone;
+  if (z) {
+    g.save();
+    g.beginPath();
+    g.rect(0, 0, S, S);
+    g.arc(z.cx * k, z.cy * k, z.r * k, 0, Math.PI * 2, true);
+    g.fillStyle = 'rgba(120,0,60,0.35)';
+    g.fill('evenodd');
+    g.restore();
+    g.beginPath();
+    g.arc(z.cx * k, z.cy * k, z.r * k, 0, Math.PI * 2);
+    g.strokeStyle = 'rgba(255,60,120,0.9)';
+    g.lineWidth = 1.5;
+    g.stroke();
+  }
+  for (const p of brState.players.values()) {
+    const alive = p.self ? !brState.eliminated : p.alive;
+    if (!alive) continue;
+    const px = p.self ? ship.x : p.x, py = p.self ? ship.y : p.y;
+    if (px == null) continue;
+    g.beginPath();
+    g.arc(px * k, py * k, p.self ? 2.8 : 2, 0, Math.PI * 2);
+    g.fillStyle = p.self ? '#ffffff' : (p.color || brColorFor(p.id));
+    g.fill();
+  }
 }
 
 // ── Match start ───────────────────────────
@@ -781,9 +1282,11 @@ function brOnShot(msg) {
 }
 
 function brOnHit(msg) {
-  if (!brActive || msg.to !== brState.clientId) return;
+  if (!brActive) return;
   if (msg.m && msg.m !== brState.matchId) return;
-  brApplyDamage(Number(msg.d), msg.f);
+  if (msg.to === brState.clientId) { brApplyDamage(Number(msg.d), msg.f); return; }
+  // The host owns the bots, so damage aimed at a bot lands here.
+  if (brIsHost() && brState.bots.has(String(msg.to))) brDamageBot(String(msg.to), Number(msg.d), msg.f);
 }
 
 function brApplyDamage(amount, from) {
@@ -807,6 +1310,7 @@ function brEliminate(by) {
   sfx.play('explode');
   for (const k in keys) delete keys[k];
   brSend({ t: 'd', m: brState.matchId, id: brState.clientId, by: by || '' });
+  brAddFeed(brKillerName(by) + ' ✦ ' + brState.name + ' (YOU)', false);
   brState.spectateId = brNearestAlive();
   brBy('brZoneWarning').classList.add('hidden');
   showToast('ELIMINATED — SPECTATING');
@@ -845,6 +1349,7 @@ function brOnState(msg) {
   p.kills = Math.max(0, Number(msg.k) || 0);
   if (typeof msg.al !== 'undefined') p.alive = !!msg.al;
   p.lastSeen = Date.now();
+  p.weak = false;
   p.inMatch = true;
   if (!p.alive && !p.deadNoted) p.deadNoted = true;
 }
@@ -854,11 +1359,13 @@ function brOnDead(msg) {
   if (msg.m && msg.m !== brState.matchId) return;
   const p = brState.players.get(msg.id);
   if (!p || p.self) return;
+  if (!p.deadNoted) brAddFeed(brKillerName(msg.by || '') + ' ✦ ' + p.name, msg.by === brState.clientId);
   if (msg.by === brState.clientId && !p.deadNoted) {
     brState.selfKills++;
     showToast('TARGET DESTROYED');
   }
   p.deadNoted = true;
+  p.weak = false;
   p.alive = false;
   p.hull = 0;
   brUpdateHud(true);
@@ -893,7 +1400,7 @@ function brSendState(force) {
     h: Math.max(0, Math.round(brHull)),
     al: brState.eliminated ? 0 : 1,
     k: brState.selfKills
-  });
+  }, true);
 }
 
 // ── Zone ──────────────────────────────────
@@ -983,7 +1490,9 @@ function brOnEnd(msg) {
   brClearTimers();
   for (const k in keys) delete keys[k];
   brBy('brCountdown').classList.add('hidden');
+  brBy('brCancelCountdownBtn').classList.add('hidden');
   brBy('brZoneWarning').classList.add('hidden');
+  brWarnLink(false);
   document.body.classList.remove('br-mode');
   gameHud.classList.add('hidden');
   brBy('brHudExtra').classList.add('hidden');
@@ -1033,6 +1542,12 @@ function brReturnToLobby() {
   brState.matchIds = [];
   brState.spawns = null;
   brState.selfKills = 0;
+  brState.bots.clear();
+  brState.botBullets.length = 0;
+  brState.feed = [];
+  brState.feedSig = '';
+  if (brBy('brKillFeed')) brBy('brKillFeed').innerHTML = '';
+  brBy('brCancelCountdownBtn') && brBy('brCancelCountdownBtn').classList.add('hidden');
   brState.status = brAnyConnected() ? 'lobby' : 'offline';
   bullets.length = 0; particles.length = 0;
   document.body.classList.remove('br-mode');
@@ -1076,9 +1591,11 @@ function updateBr() {
   brUpdateRemote();
   if (brState.status === 'live') {
     if (brState.zonePlan) brState.zone = brZoneNow();
+    brUpdateBots();
     brSendState(false);
     if (runFrameCount % 30 === 0) brCheckEnd();
   }
+  if (runFrameCount % 4 === 0) brDrawMinimap();
 
   // Camera follows the ship, or the nearest survivor after elimination.
   let focus = ship;
@@ -1192,11 +1709,21 @@ function brUpdateHud(force) {
     else zoneText = (z.st === 1 ? 'SHRINK ' : 'HOLD ') + Math.max(0, Math.ceil(z.end)) + 's';
   }
   if (force || brBy('brZoneHud').textContent !== zoneText) brBy('brZoneHud').textContent = zoneText;
+  let best = 0;
+  for (const c of brState.clients) if (c.connected && c.rtt > 0 && (!best || c.rtt < best)) best = c.rtt;
+  brState.ping = best;
+  const pingText = best ? best + ' ms' : '—';
+  const pingEl = brBy('brPingHud');
+  if (pingEl && (force || pingEl.textContent !== pingText)) {
+    pingEl.textContent = pingText;
+    pingEl.style.color = !best ? 'rgba(0,255,255,0.5)' : best < 120 ? '#44ff99' : best < 300 ? '#ffcc00' : '#ff5555';
+  }
   const velText = curVel.toFixed(1);
   if (hudVel.textContent !== velText) hudVel.textContent = velText;
   hudPos.textContent = `${Math.floor(ship.x)} , ${Math.floor(ship.y)}`;
   if (brState.eliminated) brBy('brAliveHud').classList.add('is-out');
   else brBy('brAliveHud').classList.remove('is-out');
+  if (runFrameCount % 20 === 0) brRenderFeed();
 }
 
 // ── Drawing hooks (called from render.js) ─
@@ -1315,7 +1842,11 @@ BR = {
       kills: brState.selfKills,
       eliminated: brState.eliminated,
       zone: brState.zone ? { cx: Math.round(brState.zone.cx), cy: Math.round(brState.zone.cy), r: Math.round(brState.zone.r) } : null,
-      servers: brState.clients.map(c => ({ key: c.key, up: !!c.connected })),
+      servers: brState.clients.map(c => ({ key: c.key, up: !!c.connected, rtt: c.rtt || 0 })),
+      ping: brState.ping,
+      bots: brState.bots.size,
+      feed: brState.feed.map(f => f.text),
+      ready: [...brState.players.values()].filter(p => p.ready).map(p => p.id),
       msgs: brState.msgCount,
       msgTypes: Object.assign({}, brState.msgTypes),
       players: [...brState.players.values()].map(p => ({

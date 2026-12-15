@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
   <title>Delta-V</title>
   <link rel="icon" type="image/svg+xml" href="favicon.svg" />
   <link rel="stylesheet" href="styles.css" />
@@ -52,6 +53,11 @@
             <button class="btn btn-sm" id="brJoinBtn">Join</button>
             <button class="btn btn-sm hidden" id="brLeaveLobbyBtn">Leave</button>
             <button class="btn btn-sm hidden" id="brStartBtn" disabled>Start Match</button>
+            <button class="btn btn-sm hidden br-span2" id="brReadyBtn">Ready</button>
+          </div>
+          <div id="brBotRow" class="br-bot-row hidden">
+            <button class="btn btn-sm" id="brAddBotBtn" type="button">Add Bot</button>
+            <button class="btn btn-sm" id="brRemoveBotBtn" type="button">Remove Bot</button>
           </div>
           <div id="brStatusLine">OFFLINE</div>
           <div id="brRoomLine" class="hidden">ROOM <b id="brRoomCode">—</b> <button id="brCopyRoom" type="button">COPY CODE</button> <button id="brCopyLink" type="button">COPY LINK</button></div>
@@ -60,7 +66,7 @@
           <div id="brLobbyHint" class="br-hint">Click Start Lobby to make a new room code. Friends type the code, or open your invite link. No setup needed.</div>
         </div>
         <button class="btn btn-play" id="playBtn">Launch Game</button>
-        <p class="launcher-note">Keyboard required for flight controls</p>
+        <p class="launcher-note">Keyboard or touch controls</p>
         <button class="btn" id="settingsBtn">Settings</button>
         <button class="btn btn-shop" id="shopBtn">Star Shop</button>
         <button class="btn btn-achievements" id="achievementsBtn">Achievements</button>
@@ -430,6 +436,7 @@
     <div class="hud-block br-only"><span class="hud-label">HULL</span><span class="hud-value" id="brHullHud">120</span></div>
     <div class="hud-block br-only"><span class="hud-label">ALIVE</span><span class="hud-value" id="brAliveHud">1</span></div>
     <div class="hud-block br-only"><span class="hud-label">ZONE</span><span class="hud-value" id="brZoneHud">SYNC</span></div>
+    <div class="hud-block br-only"><span class="hud-label">PING</span><span class="hud-value" id="brPingHud">—</span></div>
     <div class="hud-block"><span class="hud-label">VELOCITY</span><span class="hud-value" id="vel">0.0</span></div>
     <div class="hud-block"><span class="hud-label">POSITION</span><span class="hud-value" id="pos">1000 , 1000</span></div>
     <div class="hud-block"><span class="hud-label">WEAPON</span><span class="hud-value magenta" id="weaponLabel">RAILGUN</span></div>
@@ -473,16 +480,26 @@
 
   <div id="shop-toast"></div>
 
+  <!-- Touch flight controls (phones and tablets) -->
+  <div id="touchPad" class="hidden">
+    <div id="touchStick"><div id="touchKnob"></div></div>
+    <div id="touchFire">FIRE</div>
+  </div>
+
   <!-- Battle Royale in-match extras -->
   <div id="brHudExtra" class="hidden">
     <button id="brLeaveBtn" type="button">LEAVE MATCH</button>
   </div>
   <div id="brZoneWarning" class="hidden">OUTSIDE THE ZONE — HULL DRAINING</div>
+  <div id="brLinkWarn" class="hidden">LINK LOST — RECONNECTING</div>
+  <div id="brKillFeed"></div>
+  <canvas id="brMinimap" width="140" height="140"></canvas>
 
   <div id="brCountdown" class="hidden">
     <div class="br-countdown-kicker">BATTLE ROYALE</div>
     <div id="brCountdownNum">5</div>
     <div id="brCountdownSub">LAST SHIP FLYING WINS</div>
+    <button id="brCancelCountdownBtn" class="hidden" type="button">Cancel Start</button>
   </div>
 
   <!-- Battle Royale results -->

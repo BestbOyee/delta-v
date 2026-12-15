@@ -2341,6 +2341,10 @@ body.br-setup-mode .br-setup-title { margin-bottom: 8px; }
 body.br-setup-mode .br-setup-actions { margin: 0 0 6px; }
 body.br-setup-mode .br-setup-actions .btn { padding: 7px 6px; }
 body.br-setup-mode .launcher-footer { display: none; }
+body.br-setup-mode .launcher-note { display: none; }
+body.br-setup-mode #launcher-container .menu-options { gap: 7px; }
+body.br-setup-mode #launcher-container .menu-options > .btn { padding: 8px 40px; font-size: 14px; }
+body.br-setup-mode #launcher-container .menu-options > .btn.btn-sm { padding: 7px 6px; font-size: 11px; }
 body.br-setup-mode #brStatusLine { margin-bottom: 5px; }
 body.br-setup-mode #brRoomLine { margin-bottom: 5px; }
 body.br-setup-mode #brLobbyList { max-height: 84px; margin-bottom: 5px; }
@@ -2400,7 +2404,7 @@ body.br-setup-mode .br-hint { font-size: 9px; line-height: 1.4; }
 
 .br-setup-actions {
   display: grid;
-  grid-template-columns: 1fr 1fr;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: 8px;
   margin: 2px 0 10px;
 }
@@ -2606,13 +2610,23 @@ body.br-setup-mode .br-hint { font-size: 9px; line-height: 1.4; }
 .br-result-name { flex: 1; text-transform: uppercase; }
 .br-result-kills { color: #ffaa00; font-size: 9px; letter-spacing: 0.12em; }
 
+body.br-setup-mode #run-mode-desc { margin-top: 2px; max-width: none; }
+
 @media (max-width: 560px) {
   .br-field-grid { grid-template-columns: 1fr; }
-  #brSetup { padding: 12px; }
+  #brSetup { padding: 12px; width: min(520px, 92vw); }
+  .br-setup-actions .btn,
+  .br-bot-row .btn { white-space: normal; font-size: 10px; letter-spacing: 0.04em; padding: 8px 4px; }
+  .br-servers-wrap { flex-direction: column; align-items: flex-start; gap: 4px; }
+  #brRoomLine { line-height: 1.9; }
 }
 
 @media (prefers-reduced-motion: reduce) {
   #brZoneWarning { animation: none; }
+}
+
+@media (max-height: 760px) {
+  body.br-setup-mode .launcher-links { display: none; }
 }
 
 @media (max-height: 740px) {
@@ -2623,3 +2637,146 @@ body.br-setup-mode .br-hint { font-size: 9px; line-height: 1.4; }
 }
 
 
+
+/* ══════════════════════════════════════════
+   BATTLE ROYALE — READY, BOTS, FEED, MAP, PING
+   ══════════════════════════════════════════ */
+.br-span2 { grid-column: 1 / -1; }
+
+#brReadyBtn { border-color: #33ff99; color: #33ff99; }
+#brReadyBtn:hover { background: rgba(51, 255, 153, 0.1); }
+#brReadyBtn.is-ready { border-color: rgba(0, 255, 255, 0.7); color: #00ffff; background: rgba(0, 255, 255, 0.06); }
+
+.br-bot-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; margin: -2px 0 10px; }
+.br-bot-row .btn { width: 100%; padding: 7px 8px; font-size: 11px; letter-spacing: 0.08em; }
+#brAddBotBtn { border-color: rgba(204, 102, 255, 0.8); color: #cc66ff; }
+#brAddBotBtn:hover { background: rgba(204, 102, 255, 0.1); }
+#brRemoveBotBtn { border-color: rgba(204, 102, 255, 0.45); color: rgba(204, 102, 255, 0.85); }
+#brRemoveBotBtn:hover { background: rgba(204, 102, 255, 0.08); }
+
+.br-lobby-tags[data-tone="ready"] { color: #33ff99; }
+.br-lobby-tags[data-tone="wait"] { color: rgba(255, 170, 0, 0.85); }
+.br-lobby-tags[data-tone="bot"] { color: #cc66ff; }
+.br-lobby-tags[data-tone="weak"] { color: #ffaa00; }
+.br-lobby-row.is-weak .br-lobby-name { color: #ffaa00; }
+
+#brLinkWarn {
+  position: fixed;
+  top: 26%;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 13;
+  padding: 7px 16px;
+  font-size: 13px;
+  letter-spacing: 0.2em;
+  color: #ffaa00;
+  border: 1px solid rgba(255, 170, 0, 0.7);
+  background: rgba(28, 18, 0, 0.75);
+  text-shadow: 0 0 12px #ffaa00;
+  animation: br-warn 0.9s ease-in-out infinite alternate;
+  pointer-events: none;
+}
+
+#brKillFeed {
+  position: fixed;
+  top: 64px;
+  right: 20px;
+  z-index: 12;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 4px;
+  pointer-events: none;
+}
+.br-feed-row {
+  padding: 4px 9px;
+  border-right: 2px solid rgba(255, 51, 102, 0.7);
+  background: rgba(10, 2, 8, 0.62);
+  font-size: 10px;
+  letter-spacing: 0.1em;
+  color: rgba(217, 255, 255, 0.85);
+  text-transform: uppercase;
+}
+.br-feed-row b { color: #ff5577; font-weight: normal; }
+.br-feed-row.is-self { border-right-color: #33ff99; }
+.br-feed-row.is-self b { color: #33ff99; }
+
+#brMinimap {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 12;
+  display: none;
+  border: 1px solid rgba(255, 51, 102, 0.45);
+  background: rgba(5, 5, 12, 0.72);
+  box-shadow: 0 0 18px rgba(255, 51, 102, 0.18);
+  pointer-events: none;
+}
+body.br-mode #brMinimap { display: block; }
+
+#brCancelCountdownBtn {
+  margin-top: 18px;
+  padding: 7px 16px;
+  background: rgba(255, 51, 102, 0.1);
+  border: 1px solid rgba(255, 51, 102, 0.7);
+  color: #ff5577;
+  font-family: inherit;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  cursor: pointer;
+  pointer-events: auto;
+}
+#brCancelCountdownBtn:hover { background: rgba(255, 51, 102, 0.2); }
+
+/* Touch flight controls */
+#touchPad { position: fixed; inset: 0; z-index: 14; pointer-events: none; }
+#touchStick {
+  position: absolute;
+  left: 22px;
+  bottom: 24px;
+  width: 116px;
+  height: 116px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 255, 255, 0.45);
+  background: rgba(0, 20, 25, 0.35);
+  pointer-events: auto;
+  touch-action: none;
+}
+#touchKnob {
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 48px;
+  height: 48px;
+  margin: -24px 0 0 -24px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 255, 255, 0.8);
+  background: rgba(0, 255, 255, 0.15);
+  box-shadow: 0 0 16px rgba(0, 255, 255, 0.35);
+}
+#touchFire {
+  position: absolute;
+  right: 24px;
+  bottom: 30px;
+  width: 88px;
+  height: 88px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 51, 102, 0.75);
+  background: rgba(40, 0, 14, 0.45);
+  color: #ff5577;
+  font-size: 11px;
+  letter-spacing: 0.16em;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  pointer-events: auto;
+  touch-action: none;
+  user-select: none;
+}
+#touchFire.is-down { background: rgba(255, 51, 102, 0.3); box-shadow: 0 0 20px rgba(255, 51, 102, 0.5); }
+
+/* Touch layout: the stick needs the corner, so move the map and drop the key hints. */
+body.touch-on #controls { display: none !important; }
+body.touch-on #brMinimap { bottom: 172px; right: 22px; }
+body.touch-on #brKillFeed { top: 56px; right: 12px; }
+body.touch-on #brHudExtra { top: 12px; right: 12px; }

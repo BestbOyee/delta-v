@@ -216,7 +216,18 @@ loadBindings();
 function getBindingScheme(player) {
   return coopMode ? controlBindings.coop[player] : controlBindings.solo;
 }
+// Filled in by the touch stick and fire button, below.
+const touchInput = { turn: 0, thrust: 0, fire: 0, used: false };
+let touchPadShown = false;
+
 function isActionDown(player, action) {
+  // Touch stick and fire button act as player 1 controls while the pad shows.
+  if (player === 'p1' && touchPadShown && touchInput.used) {
+    if (action === 'up') return touchInput.thrust > 0.15;
+    if (action === 'left') return touchInput.turn < -0.2;
+    if (action === 'right') return touchInput.turn > 0.2;
+    if (action === 'fire') return touchInput.fire > 0.5;
+  }
   const scheme = getBindingScheme(player);
   return !!keys[scheme[action]];
 }
@@ -1258,6 +1269,85 @@ window.addEventListener('keydown', e => {
   }
 });
 window.addEventListener('keyup', e => { keys[e.code] = false; });
+
+// ══════════════════════════════════════════
+//  TOUCH FLIGHT (phones and tablets)
+// ══════════════════════════════════════════
+const touchPadEl = document.getElementById('touchPad');
+const touchStickEl = document.getElementById('touchStick');
+const touchKnobEl = document.getElementById('touchKnob');
+const touchFireEl = document.getElementById('touchFire');
+const coarsePointer = !!(window.matchMedia && window.matchMedia('(pointer: coarse)').matches);
+
+function touchShowPad() {
+  if (!touchPadEl) return;
+  const want = coarsePointer && !!isPlaying;
+  if (want === touchPadShown) return;
+  touchPadShown = want;
+  touchPadEl.classList.toggle('hidden', !want);
+  document.body.classList.toggle('touch-on', want);
+  if (!want) {
+    touchInput.turn = 0; touchInput.thrust = 0; touchInput.fire = 0;
+    if (touchKnobEl) touchKnobEl.style.transform = '';
+    if (touchFireEl) touchFireEl.classList.remove('is-down');
+  }
+}
+
+function touchStickMove(e) {
+  const r = touchStickEl.getBoundingClientRect();
+  const cx = r.left + r.width / 2, cy = r.top + r.height / 2;
+  const max = Math.max(1, r.width / 2);
+  let dx = (e.clientX - cx) / max, dy = (e.clientY - cy) / max;
+  const len = Math.hypot(dx, dy);
+  if (len > 1) { dx /= len; dy /= len; }
+  touchInput.turn = Math.abs(dx) > 0.22 ? dx : 0;
+  touchInput.thrust = dy < -0.22 ? Math.min(1, -dy) : 0;
+  touchInput.used = true;
+  if (touchKnobEl) touchKnobEl.style.transform = `translate(${dx * (max - 26)}px, ${dy * (max - 26)}px)`;
+}
+
+if (touchStickEl) {
+  let stickId = null;
+  touchStickEl.addEventListener('pointerdown', e => {
+    stickId = e.pointerId;
+    touchStickEl.setPointerCapture(e.pointerId);
+    touchStickMove(e);
+    e.preventDefault();
+  });
+  touchStickEl.addEventListener('pointermove', e => {
+    if (stickId !== e.pointerId) return;
+    touchStickMove(e);
+    e.preventDefault();
+  });
+  const stickEnd = e => {
+    if (stickId !== e.pointerId) return;
+    stickId = null;
+    touchInput.turn = 0; touchInput.thrust = 0;
+    if (touchKnobEl) touchKnobEl.style.transform = '';
+  };
+  touchStickEl.addEventListener('pointerup', stickEnd);
+  touchStickEl.addEventListener('pointercancel', stickEnd);
+}
+
+if (touchFireEl) {
+  let fireId = null;
+  touchFireEl.addEventListener('pointerdown', e => {
+    fireId = e.pointerId;
+    touchFireEl.setPointerCapture(e.pointerId);
+    touchInput.fire = 1; touchInput.used = true;
+    touchFireEl.classList.add('is-down');
+    e.preventDefault();
+  });
+  const fireEnd = e => {
+    if (fireId !== e.pointerId) return;
+    fireId = null;
+    touchInput.fire = 0;
+    touchFireEl.classList.remove('is-down');
+  };
+  touchFireEl.addEventListener('pointerup', fireEnd);
+  touchFireEl.addEventListener('pointercancel', fireEnd);
+  touchFireEl.addEventListener('pointerleave', fireEnd);
+}
 // Releasing focus mid-keypress must not leave thrust/fire stuck on.
 // Also pause a live run so nothing hits the ship while the window is away.
 window.addEventListener('blur', () => {
@@ -3239,6 +3329,7 @@ function loop(now) {
     if (steps === MAX_STEPS_PER_FRAME) accumulator = 0;
     draw();
   }
+  touchShowPad();
 
   requestAnimationFrame(loop);
 }

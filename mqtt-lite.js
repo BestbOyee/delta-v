@@ -62,6 +62,9 @@
       this.onMessage = opts.onMessage || function () {};
       this.onClose = opts.onClose || function () {};
       this.onError = opts.onError || function () {};
+      this.onPong = opts.onPong || function () {};
+      this.pingSentAt = 0;
+      this.rtt = 0;
       this.ws = null;
       this.rx = new Uint8Array(0);
       this.connected = false;
@@ -163,8 +166,10 @@
     _startPing() {
       this._stopPing();
       this.pingTimer = setInterval(() => {
-        if (this.connected) this._send(build(0xC0, new Uint8Array(0)));
-      }, Math.max(5000, Math.floor(this.keepalive * 1000 * 0.45)));
+        if (!this.connected) return;
+        this.pingSentAt = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+        this._send(build(0xC0, new Uint8Array(0)));
+      }, 5000);
     }
 
     _stopPing() {
@@ -209,6 +214,14 @@
         this.connected = true;
         this._startPing();
         this.onConnect();
+      } else if (type === 13) {
+        // PINGRESP: the round trip tells us the link quality.
+        if (this.pingSentAt) {
+          const now = (typeof performance !== 'undefined' ? performance.now() : Date.now());
+          this.rtt = Math.max(0, Math.round(now - this.pingSentAt));
+          this.pingSentAt = 0;
+          this.onPong(this.rtt);
+        }
       } else if (type === 3) {
         const topicLen = (payload[0] << 8) | payload[1];
         const topic = decoder.decode(payload.subarray(2, 2 + topicLen));
