@@ -124,9 +124,10 @@
       return true;
     }
 
-    publish(topic, text) {
+    publish(topic, text, opts) {
       if (!this.connected) return false;
-      this._send(build(0x30, concat([lengthPrefixed(topic), utf8(text)])));
+      const header = (opts && opts.retain) ? 0x31 : 0x30;
+      this._send(build(header, concat([lengthPrefixed(topic), utf8(text)])));
       return true;
     }
 
