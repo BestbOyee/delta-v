@@ -122,7 +122,7 @@ const SHIP_CATALOG = [
     weapon: 'Proximity Plasma Mines', weaponLabel: 'MINES',
     cooldownMax: 48, recoilBase: 0.0, recoilScale: 0.00,
     bulletLife: 240, bulletCount: 1, shotSpread: 0, damage: 4,
-    unique: 'SENSOR DAMPENER: Enemy detection radius 1000 → 400 px.',
+    unique: 'SENSOR DAMPENER: Enemies outside 400 px (normal: 1000 px) pursue at 55% thrust.',
     comingSoon: false,
   },
   {
@@ -299,7 +299,7 @@ const POWERUP_CATALOG = [
         const e = enemies[i];
         const screenX = e.x - cam.x;
         const screenY = e.y - cam.y;
-        if (screenX > -50 && screenX < canvas.width + 50 && screenY > -50 && screenY < canvas.height + 50) {
+        if (screenX > -50 && screenX < viewW + 50 && screenY > -50 && screenY < viewH + 50) {
           if (e.isBoss) {
             e.hp -= 20;
             e.hitFlash = 10;
@@ -342,7 +342,7 @@ const POWERUP_CATALOG = [
 // ══════════════════════════════════════════
 const CODEX_CATEGORIES = ['Enemies', 'Bosses', 'Anomalies', 'Powerups'];
 const CODEX_ENTRIES = [
-  { id: 'enemy:chaser', cat: 'Enemies', icon: '🔺', name: 'Chaser', desc: 'Fast pursuit craft that closes distance and rams ships.' },
+  { id: 'enemy:chaser', cat: 'Enemies', icon: '🔺', name: 'Chaser', desc: 'Fast pursuit craft that hunts ships across the whole sector and rams them.' },
   { id: 'enemy:lancer', cat: 'Enemies', icon: '🔶', name: 'Lancer', desc: 'Holds mid range, strafes, and fires a charged aimed shot.' },
   { id: 'enemy:splitter', cat: 'Enemies', icon: '⬢', name: 'Splitter', desc: 'Tough hex craft that breaks into two shards when destroyed.' },
   { id: 'enemy:shard', cat: 'Enemies', icon: '🔹', name: 'Shard', desc: 'Small, fast fragment. Fragile but hard to track.' },
@@ -451,7 +451,7 @@ const ACHIEVEMENTS = [
   { id: 'tycoon', cat: 'Economy', icon: '🏦', name: 'Tycoon', desc: 'Accumulate 25,000 tokens simultaneously.', reward: 1000, rewardType: 'token', secret: false },
   { id: 'completionist', cat: 'Economy', icon: '🎖️', name: 'Completionist', desc: 'Own all base ships, powerups, and cosmetics.', reward: 2500, rewardType: 'token', secret: false },
   { id: 'session_warrior', cat: 'Economy', icon: '🔄', name: 'Session Warrior', desc: 'Complete 10 flight runs in a single game session.', reward: 200, rewardType: 'token', secret: false },
-  { id: 'settings_tinkerer', cat: 'Economy', icon: '⚙️', name: 'Settings Tinkerer', desc: 'Customize all simulation variables at least once.', reward: 100, rewardType: 'token', secret: false },
+  { id: 'settings_tinkerer', cat: 'Economy', icon: '⚙️', name: 'Settings Tinkerer', desc: 'Change at least four settings.', reward: 100, rewardType: 'token', secret: false },
 
   // POWERUP
   { id: 'no_powers', cat: 'Powerup', icon: '🚫', name: 'No Powers Needed', desc: 'Reach score 5,000+ without activating any powerup.', reward: 600, rewardType: 'token', secret: false },

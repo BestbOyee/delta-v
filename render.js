@@ -50,6 +50,7 @@ function renderView(s, camObj, vw, vh, trailArr, player) {
   }
   ctx.translate(-camObj.x, -camObj.y);
   drawGrid(camObj, vw, vh); drawWorldBorder(); drawPlanets(camObj, vw, vh);
+  if (brActive) drawBrZone(camObj, vw, vh);
   if (stasisTimer > 0) { ctx.save(); ctx.fillStyle = `rgba(100,180,255,${Math.min(1, stasisTimer / 60) * 0.12})`; ctx.fillRect(camObj.x, camObj.y, vw, vh); ctx.restore(); }
   if (magnetTimer > 0) { ctx.save(); const pulse = 0.5 + 0.5 * Math.sin(Date.now() * 0.008); ctx.strokeStyle = `rgba(255,0,255,${0.1 + pulse * 0.1})`; ctx.lineWidth = 2; ctx.shadowBlur = 15; ctx.shadowColor = '#ff00ff'; for (let r = 0; r < 3; r++) { const radius = 200 + r * 200 - ((Date.now() * 0.1) % 200); if (radius > 0) { ctx.globalAlpha = 0.15 * (1 - radius / 800); ctx.beginPath(); ctx.arc(s.x, s.y, radius, 0, Math.PI * 2); ctx.stroke(); } } ctx.globalAlpha = 1; ctx.restore(); }
 
@@ -110,8 +111,10 @@ function renderView(s, camObj, vw, vh, trailArr, player) {
     });
 
     drawMapPickups(); drawEliteDrops(); drawEnemyMines(); drawTrail(trailArr);
+    if (brActive) drawBrShips(camObj, vw, vh);
     if (isActionDown(player, 'up')) drawThruster(s);
-    drawShip(s); if (s.downTimer > 0) drawDownedOverlay(s);
+    if (!(brActive && s.dead)) drawShip(s);
+    if (s.downTimer > 0) drawDownedOverlay(s);
     if (coopMode && ship2Active) {
       const partner = s === ship ? ship2 : ship;
       if (partner.downTimer > 0) drawPartnerHint(s, partner, camObj, vw, vh);
@@ -119,7 +122,7 @@ function renderView(s, camObj, vw, vh, trailArr, player) {
     drawEnemies(); drawBullets(); drawEnemyBullets();
 
     // Cooldown arc
-    if (s.cooldown > 0 && overchargeTimer <= 0) {
+    if (s.cooldown > 0 && overchargeTimer <= 0 && !(brActive && s.dead)) {
       const maxCooldown = Math.max(1, s.cooldownMax * runUpgrades.cooldownMult);
       const pct = Math.min(1, s.cooldown / maxCooldown); ctx.save(); ctx.translate(s.x, s.y);
       ctx.strokeStyle = `rgba(255,0,200,${0.4 + pct * 0.4})`; ctx.lineWidth = 1.5; ctx.shadowBlur = 10; ctx.shadowColor = '#ff00ff';
@@ -142,31 +145,31 @@ function renderView(s, camObj, vw, vh, trailArr, player) {
 }
 
 function draw() {
-  ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.fillStyle = '#050510'; ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.clearRect(0, 0, viewW, viewH); ctx.fillStyle = '#050510'; ctx.fillRect(0, 0, viewW, viewH);
 
   if (coopMode && ship2Active && isPlaying) {
-    const halfW = canvas.width / 2;
+    const halfW = viewW / 2;
 
     ctx.save();
-    ctx.beginPath(); ctx.rect(0, 0, halfW, canvas.height); ctx.clip();
-    renderView(ship, cam, halfW, canvas.height, trail, 'p1');
+    ctx.beginPath(); ctx.rect(0, 0, halfW, viewH); ctx.clip();
+    renderView(ship, cam, halfW, viewH, trail, 'p1');
     ctx.restore();
 
     ctx.save();
-    ctx.beginPath(); ctx.rect(halfW, 0, halfW, canvas.height); ctx.clip();
+    ctx.beginPath(); ctx.rect(halfW, 0, halfW, viewH); ctx.clip();
     ctx.translate(halfW, 0);
-    renderView(ship2, cam2, halfW, canvas.height, trail2, 'p2');
+    renderView(ship2, cam2, halfW, viewH, trail2, 'p2');
     ctx.restore();
 
     ctx.save();
     ctx.strokeStyle = 'rgba(0,255,255,0.6)'; ctx.lineWidth = 2; ctx.shadowBlur = 15; ctx.shadowColor = '#00ffff';
-    ctx.beginPath(); ctx.moveTo(halfW, 0); ctx.lineTo(halfW, canvas.height); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(halfW, 0); ctx.lineTo(halfW, viewH); ctx.stroke();
     ctx.font = 'bold 11px Courier New'; ctx.textAlign = 'center'; ctx.shadowBlur = 0;
     ctx.fillStyle = '#00ffff'; ctx.fillText('P1', halfW / 2, 24);
     ctx.fillStyle = '#ff66aa'; ctx.fillText('P2', halfW + halfW / 2, 24);
     ctx.restore();
   } else {
-    renderView(ship, cam, canvas.width, canvas.height, trail, 'p1');
+    renderView(ship, cam, viewW, viewH, trail, 'p1');
   }
 }
 

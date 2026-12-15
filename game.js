@@ -4,12 +4,16 @@
 let gameSettings = {
   thrust: 0.10,
   rotSpeed: 0.075,
-  mapSize: 5000,
-  planetCount: 40,
   screenShakeEnabled: true,
   colorblindSafe: false,
-  reducedFlash: false,
+  // Follow the system motion setting until the player picks a value.
+  reducedFlash: !!(window.matchMedia && window.matchMedia('(prefers-reduced-motion: reduce)').matches),
   soundEnabled: true,
+  soundVolume: 100,
+  showFps: false,
+  showRunTimer: false,
+  showControlHints: true,
+  pauseOnBlur: true,
   lastGameMode: 'solo',
   lastRunMode: 'standard'
 };
@@ -20,6 +24,9 @@ function loadSettings() {
     try {
       const parsed = JSON.parse(stored);
       gameSettings = Object.assign(gameSettings, parsed);
+      // Older saves stored these. The world size and planet count are now fixed.
+      delete gameSettings.mapSize;
+      delete gameSettings.planetCount;
     } catch(e) { console.error('Settings load failed', e); }
   }
 }
@@ -34,14 +41,16 @@ document.getElementById('thrustSlider').value = gameSettings.thrust;
 document.getElementById('thrustValue').textContent = gameSettings.thrust.toFixed(2);
 document.getElementById('rotationSlider').value = gameSettings.rotSpeed;
 document.getElementById('rotationValue').textContent = gameSettings.rotSpeed.toFixed(3);
-document.getElementById('mapSizeSlider').value = gameSettings.mapSize;
-document.getElementById('mapSizeValue').textContent = gameSettings.mapSize;
-document.getElementById('planetsSlider').value = gameSettings.planetCount;
-document.getElementById('planetsValue').textContent = gameSettings.planetCount;
 document.getElementById('screenShakeToggle').checked = gameSettings.screenShakeEnabled;
 document.getElementById('colorblindToggle').checked = !!gameSettings.colorblindSafe;
 document.getElementById('reducedFlashToggle').checked = !!gameSettings.reducedFlash;
 document.getElementById('soundToggle').checked = gameSettings.soundEnabled !== false;
+document.getElementById('soundVolumeSlider').value = gameSettings.soundVolume;
+document.getElementById('soundVolumeValue').textContent = gameSettings.soundVolume;
+document.getElementById('fpsToggle').checked = !!gameSettings.showFps;
+document.getElementById('runTimerToggle').checked = !!gameSettings.showRunTimer;
+document.getElementById('controlHintsToggle').checked = gameSettings.showControlHints !== false;
+document.getElementById('pauseOnBlurToggle').checked = gameSettings.pauseOnBlur !== false;
 
 function applyAccessibilityClasses() {
   document.body.classList.toggle('cb-safe', !!gameSettings.colorblindSafe);
@@ -52,15 +61,25 @@ applyAccessibilityClasses();
 // Small generated sound effects (Web Audio, no files).
 const sfx = (() => {
   let actx = null;
+  let master = null;
   const last = {};
   const MIN_GAP = { shoot: 45, hit: 40, explode: 60, hurt: 120, pickup: 60, wave: 200, boss: 300, upgrade: 120, contract: 120, gameover: 400 };
+  function volumeLevel() {
+    return Math.max(0, Math.min(1, (gameSettings.soundVolume === undefined ? 100 : gameSettings.soundVolume) / 100));
+  }
   function audioCtx() {
-    if (!gameSettings.soundEnabled) return null;
+    if (!gameSettings.soundEnabled || volumeLevel() <= 0) return null;
     if (!actx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return null;
-      try { actx = new AC(); } catch (e) { return null; }
+      try {
+        actx = new AC();
+        master = actx.createGain();
+        master.gain.value = volumeLevel();
+        master.connect(actx.destination);
+      } catch (e) { actx = null; master = null; return null; }
     }
+    if (master) master.gain.value = volumeLevel();
     if (actx.state === 'suspended') { try { actx.resume().catch(() => {}); } catch (e) {} }
     return actx;
   }
@@ -76,7 +95,7 @@ const sfx = (() => {
       g.gain.setValueAtTime(0.0001, t0);
       g.gain.exponentialRampToValueAtTime(vol || 0.05, t0 + 0.01);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      o.connect(g); g.connect(a.destination);
+      o.connect(g); g.connect(master || a.destination);
       o.start(t0); o.stop(t0 + dur + 0.03);
     } catch (e) {}
   }
@@ -98,7 +117,8 @@ const sfx = (() => {
       case 'gameover': tone(300, 0.3, 'sawtooth', 0.06, 150); tone(150, 0.5, 'sawtooth', 0.055, 60, 0.25); break;
     }
   }
-  return { play };
+  function setVolume() { if (master) master.gain.value = volumeLevel(); }
+  return { play, setVolume };
 })();
 
 document.getElementById('thrustSlider').addEventListener('input', (e) => {
@@ -113,15 +133,33 @@ document.getElementById('rotationSlider').addEventListener('input', (e) => {
   saveSettings();
 });
 
-document.getElementById('mapSizeSlider').addEventListener('input', (e) => {
-  gameSettings.mapSize = parseInt(e.target.value);
-  document.getElementById('mapSizeValue').textContent = gameSettings.mapSize;
+document.getElementById('soundVolumeSlider').addEventListener('input', (e) => {
+  gameSettings.soundVolume = parseInt(e.target.value);
+  document.getElementById('soundVolumeValue').textContent = gameSettings.soundVolume;
   saveSettings();
+  sfx.setVolume();
 });
 
-document.getElementById('planetsSlider').addEventListener('input', (e) => {
-  gameSettings.planetCount = parseInt(e.target.value);
-  document.getElementById('planetsValue').textContent = gameSettings.planetCount;
+document.getElementById('fpsToggle').addEventListener('change', (e) => {
+  gameSettings.showFps = e.target.checked;
+  saveSettings();
+  applyUiSettings();
+});
+
+document.getElementById('runTimerToggle').addEventListener('change', (e) => {
+  gameSettings.showRunTimer = e.target.checked;
+  saveSettings();
+  applyUiSettings();
+});
+
+document.getElementById('controlHintsToggle').addEventListener('change', (e) => {
+  gameSettings.showControlHints = e.target.checked;
+  saveSettings();
+  applyUiSettings();
+});
+
+document.getElementById('pauseOnBlurToggle').addEventListener('change', (e) => {
+  gameSettings.pauseOnBlur = e.target.checked;
   saveSettings();
 });
 
@@ -237,7 +275,12 @@ renderControlsConfig();
 
 function updateControlsOverlay() {
   const el = document.getElementById('controls');
-  if (coopMode) {
+  if (brActive) {
+    const s = controlBindings.solo;
+    el.innerHTML = `<span>${keyLabel(s.up)} &nbsp; THRUST</span><span>${keyLabel(s.left)} &nbsp; ROTATE LEFT</span>` +
+      `<span>${keyLabel(s.right)} &nbsp; ROTATE RIGHT</span><span>${keyLabel(s.fire)} &nbsp; FIRE</span>` +
+      `<span>ESC &nbsp; LEAVE MATCH</span>`;
+  } else if (coopMode) {
     const p1 = controlBindings.coop.p1, p2 = controlBindings.coop.p2;
     el.innerHTML = `<span style="color:rgba(0,255,255,0.6);">P1 &nbsp; ${keyLabel(p1.up)} THRUST · ${keyLabel(p1.left)}/${keyLabel(p1.right)} TURN · ${keyLabel(p1.fire)} FIRE</span>` +
       `<span style="color:rgba(255,0,255,0.6);">P2 &nbsp; ${keyLabel(p2.up)} THRUST · ${keyLabel(p2.left)}/${keyLabel(p2.right)} TURN · ${keyLabel(p2.fire)} FIRE</span>` +
@@ -440,9 +483,20 @@ loadProfile();
 const canvas = document.getElementById('gameCanvas');
 const ctx = canvas.getContext('2d');
 
+// Logical view size in CSS pixels. The backing store is larger on high-res screens.
+let viewW = window.innerWidth;
+let viewH = window.innerHeight;
+
 function resize() {
-  canvas.width = window.innerWidth;
-  canvas.height = window.innerHeight;
+  // Draw at the real screen pixel density so lines and text stay sharp.
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  viewW = window.innerWidth;
+  viewH = window.innerHeight;
+  canvas.width = Math.round(viewW * dpr);
+  canvas.height = Math.round(viewH * dpr);
+  canvas.style.width = viewW + 'px';
+  canvas.style.height = viewH + 'px';
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 window.addEventListener('resize', resize);
 resize();
@@ -451,8 +505,10 @@ resize();
 // ══════════════════════════════════════════
 //  WORLD & GAME STATE
 // ══════════════════════════════════════════
-let WORLD_W = gameSettings.mapSize;
-let WORLD_H = gameSettings.mapSize;
+const WORLD_SIZE = 5000;
+const PLANET_COUNT = 40;
+let WORLD_W = WORLD_SIZE;
+let WORLD_H = WORLD_SIZE;
 const BULLET_SPEED = 14;
 const GRAVITY_CONSTANT = 8;
 const FIXED_STEP_MS = 1000 / 60;
@@ -486,6 +542,17 @@ let ship2Active = false;
 const cam2 = { x: 0, y: 0 };
 let puInventory = [null, null, null];
 let curVel = 0;
+
+// Show or hide HUD extras from the settings toggles.
+function applyUiSettings() {
+  const timerBlock = document.getElementById('timer-block');
+  if (timerBlock) timerBlock.classList.toggle('hidden', !gameSettings.showRunTimer);
+  const fpsBlock = document.getElementById('fps-block');
+  if (fpsBlock) fpsBlock.classList.toggle('hidden', !gameSettings.showFps);
+  const controlsEl = document.getElementById('controls');
+  if (controlsEl) controlsEl.classList.toggle('hidden', !gameSettings.showControlHints || !isPlaying);
+}
+applyUiSettings();
 
 // Run tracking
 // Run modes
@@ -1113,22 +1180,24 @@ function spawnInitialPickups() {
 const planetColors = ['#ff3366', '#ffcc00', '#33ff99', '#9933ff', '#ff8800'];
 let planets = [];
 
-function generatePlanets() {
+// A seed makes the planet layout identical for every player in a match.
+function generatePlanets(seed) {
+  const rnd = seed ? mulberry32(hashSeed(String(seed))) : Math.random;
   planets = [];
-  for (let i = 0; i < gameSettings.planetCount; i++) {
+  for (let i = 0; i < PLANET_COUNT; i++) {
     let px, py, pr, ok = false, attempts = 0;
     while (!ok && attempts++ < 100) {
-      px = Math.random() * WORLD_W; py = Math.random() * WORLD_H; pr = 15 + Math.random() * 35;
+      px = rnd() * WORLD_W; py = rnd() * WORLD_H; pr = 15 + rnd() * 35;
       if (Math.hypot(px - WORLD_W / 2, py - WORLD_H / 2) < 400) continue;
       ok = planets.every(p => Math.hypot(px - p.x, py - p.y) >= pr + p.radius + 30);
     }
     if (ok) {
-      const baseColor = planetColors[Math.floor(Math.random() * planetColors.length)];
+      const baseColor = planetColors[Math.floor(rnd() * planetColors.length)];
       const craters = [];
-      for (let c = 0; c < Math.floor(Math.random() * 5) + 2; c++) {
-        craters.push({ angle: Math.random() * Math.PI * 2, dist: Math.random() * 0.7, size: 0.08 + Math.random() * 0.18 });
+      for (let c = 0; c < Math.floor(rnd() * 5) + 2; c++) {
+        craters.push({ angle: rnd() * Math.PI * 2, dist: rnd() * 0.7, size: 0.08 + rnd() * 0.18 });
       }
-      planets.push({ x: px, y: py, radius: pr, color: baseColor, seed: Math.random() * 10000, hasRings: Math.random() < 0.15, ringAngle: Math.random() * Math.PI, craters, mass: pr * pr * 0.5 });
+      planets.push({ x: px, y: py, radius: pr, color: baseColor, seed: rnd() * 10000, hasRings: rnd() < 0.15, ringAngle: rnd() * Math.PI, craters, mass: pr * pr * 0.5 });
     }
   }
 }
@@ -1154,8 +1223,14 @@ window.addEventListener('keydown', e => {
     return;
   }
 
+  if (e.code === 'Escape' && !isPlaying && closeOpenMenu()) {
+    e.preventDefault();
+    return;
+  }
   if (isPlaying && !isChoosingUpgrade && (e.code === 'Escape' || e.code === 'KeyP')) {
     e.preventDefault();
+    // Online matches cannot pause. Escape asks before leaving.
+    if (brActive) { if (e.code === 'Escape') BR.requestLeave(); return; }
     togglePause();
     return;
   }
@@ -1172,7 +1247,7 @@ window.addEventListener('keydown', e => {
 
   keys[e.code] = true;
   if (isPlaying) {
-    if (e.code === getBindingScheme('p1').fire) { fireBullet(ship, 'p1'); e.preventDefault(); }
+    if (e.code === getBindingScheme('p1').fire) { if (brActive) brFire(ship); else fireBullet(ship, 'p1'); e.preventDefault(); }
     if (coopMode && e.code === getBindingScheme('p2').fire) { fireBullet(ship2, 'p2'); e.preventDefault(); }
   }
   if (['ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) e.preventDefault();
@@ -1187,7 +1262,7 @@ window.addEventListener('keyup', e => { keys[e.code] = false; });
 // Also pause a live run so nothing hits the ship while the window is away.
 window.addEventListener('blur', () => {
   for (const k in keys) keys[k] = false;
-  if (isPlaying && !isPaused && !isChoosingUpgrade && !isBlockingUiOpen()) setPaused(true);
+  if (!brActive && gameSettings.pauseOnBlur !== false && isPlaying && !isPaused && !isChoosingUpgrade && !isBlockingUiOpen()) setPaused(true);
 });
 
 function usePowerupSlot(idx) {
@@ -1274,6 +1349,9 @@ const recordBestScoreEl = document.getElementById('record-best-score');
 const recordTotalKillsEl = document.getElementById('record-total-kills');
 const recordDailyBestEl = document.getElementById('record-daily-best');
 const hudMode = document.getElementById('hud-mode');
+const hudTimer = document.getElementById('hud-timer');
+const hudScoreLabel = document.getElementById('hud-score-label');
+const hudFps = document.getElementById('hud-fps');
 const contractsHud = document.getElementById('contracts-hud');
 const contractsListEl = document.getElementById('contracts-list');
 const runModeSelectEl = document.getElementById('runModeSelect');
@@ -1300,7 +1378,7 @@ document.getElementById('pauseQuitBtn').addEventListener('click', () => { docume
 document.getElementById('quitSummaryReturnBtn').addEventListener('click', () => { document.activeElement.blur(); quitToLauncher(); });
 document.getElementById('abandonRunBtn').addEventListener('click', () => { document.activeElement.blur(); quitToLauncher(); });
 
-['thrustSlider', 'rotationSlider', 'mapSizeSlider', 'planetsSlider', 'screenShakeToggle'].forEach(id => {
+['thrustSlider', 'rotationSlider', 'screenShakeToggle', 'soundVolumeSlider', 'fpsToggle', 'runTimerToggle', 'controlHintsToggle', 'pauseOnBlurToggle'].forEach(id => {
   document.getElementById(id).addEventListener('change', () => { userProfile.settingsChanged[id] = true; saveProfile(); checkAch('settings_tinkerer'); });
 });
 
@@ -1309,6 +1387,9 @@ document.getElementById('abandonRunBtn').addEventListener('click', () => { docum
 //  START GAME
 // ══════════════════════════════════════════
 function startGame() {
+  if (typeof BR !== 'undefined' && BR.selected()) return;
+  document.body.classList.remove('br-mode');
+  if (hudScoreLabel) hudScoreLabel.textContent = 'SCORE';
   coopMode = document.getElementById('gameModeSelect').value === 'coop';
   applyRunModeFromLauncher();
   ship2Active = coopMode;
@@ -1320,7 +1401,7 @@ function startGame() {
   quitSummaryModal.classList.add('hidden');
   bossHud.classList.add('hidden');
 
-  WORLD_W = gameSettings.mapSize; WORLD_H = gameSettings.mapSize;
+  WORLD_W = WORLD_SIZE; WORLD_H = WORLD_SIZE;
   generatePlanets();
   applyShipConfig(userProfile.equippedShip);
   ship.thrust = gameSettings.thrust; ship.rotSpeed = gameSettings.rotSpeed;
@@ -1376,7 +1457,7 @@ function startGame() {
   renderWaveModifierHud();
 
   launcherScreen.classList.add('hidden'); rewardModal.classList.add('hidden');
-  gameHud.classList.remove('hidden'); gameControlsUI.classList.remove('hidden'); powerupHud.classList.remove('hidden');
+  gameHud.classList.remove('hidden'); powerupHud.classList.remove('hidden');
   initContracts();
 
   ship.x = WORLD_W / 2; ship.y = WORLD_H / 2; ship.vx = 0; ship.vy = 0; ship.angle = -Math.PI / 2;
@@ -1393,6 +1474,7 @@ function startGame() {
   hudMode.textContent = runModeInfo().name;
   updateLivesHUD(); updatePowerupHUD(); spawnInitialPickups();
   isPlaying = true;
+  applyUiSettings();
   if (runMode === 'daily') showToast(`DAILY SEED — ${dailyDate}`);
   startWave(1);
 }
@@ -1802,7 +1884,7 @@ function evaluateAchCondition(id) {
         HULL_CATALOG.filter(h => !h.exclusive).every(h => h.free || userProfile.ownedHulls.includes(h.id));
     }
     case 'session_warrior': return sessionRuns >= 10;
-    case 'settings_tinkerer': { const sc = userProfile.settingsChanged; return sc.thrustSlider && sc.rotationSlider && sc.mapSizeSlider && sc.planetsSlider && sc.screenShakeToggle; }
+    case 'settings_tinkerer': { const sc = userProfile.settingsChanged; return ['thrustSlider', 'rotationSlider', 'screenShakeToggle', 'soundVolumeSlider', 'fpsToggle', 'runTimerToggle', 'controlHintsToggle', 'pauseOnBlurToggle'].filter(k => sc[k]).length >= 4; }
     case 'no_powers': return score >= 5000 && runPowerupsUsed === 0;
     case 'tank': return shieldAbsorbsThisRun >= 10;
     case 'time_lord': return stasisEnemiesCaught >= 5;
@@ -1850,10 +1932,11 @@ runModeSelectEl.addEventListener('change', () => {
 // Restore the last selected modes on load.
 (function restoreLastModes() {
   const gameSel = document.getElementById('gameModeSelect');
-  if (gameSettings.lastGameMode === 'solo' || gameSettings.lastGameMode === 'coop') gameSel.value = gameSettings.lastGameMode;
+  if (gameSettings.lastGameMode === 'solo' || gameSettings.lastGameMode === 'coop' || gameSettings.lastGameMode === 'br') gameSel.value = gameSettings.lastGameMode;
   if (gameSettings.lastRunMode && RUN_MODES[gameSettings.lastRunMode]) runModeSelectEl.value = gameSettings.lastRunMode;
   renderControlsConfig();
   updateRunModeDesc();
+  if (typeof BR !== 'undefined') BR.onModeChange();
 })();
 
 
@@ -2225,6 +2308,9 @@ function update() {
   if (screenShake > 0) screenShake *= 0.85;
   if (!isPlaying) return;
 
+  // Online battle royale has its own loop: no waves, no enemies, no lives.
+  if (brActive) { updateBr(); return; }
+
   runFrameCount++;
   runElapsedMs += FIXED_STEP_MS;
   if (overchargeTimer > 0) overchargeTimer--;
@@ -2343,11 +2429,14 @@ function update() {
     if (e.healFlash > 0) e.healFlash--;
     const dx = ship.x - e.x, dy = ship.y - e.y, dist = Math.hypot(dx, dy);
 
-    // Decoy attraction (co-op: enemies pick whichever ship is nearer)
-    let targetX = ship.x, targetY = ship.y;
+    // Decoy attraction (co-op: enemies pick whichever ship is nearer and flying)
+    let targetX = ship.x, targetY = ship.y, targetShip = ship;
     if (coopMode && ship2Active) {
       const d2 = Math.hypot(ship2.x - e.x, ship2.y - e.y);
-      if (d2 < dist) { targetX = ship2.x; targetY = ship2.y; }
+      const shipDown = ship.downTimer > 0, ship2Down = ship2.downTimer > 0;
+      if ((shipDown && !ship2Down) || (!shipDown && !ship2Down && d2 < dist)) {
+        targetX = ship2.x; targetY = ship2.y; targetShip = ship2;
+      }
     }
     for (const dec of decoys) {
       if (Math.hypot(e.x - dec.x, e.y - dec.y) < 500) { targetX = dec.x; targetY = dec.y; break; }
@@ -2449,11 +2538,36 @@ function update() {
           e.fireTimer = 110 + Math.random() * 60;
         }
       }
-    } else if (tdist < ship.detectionRange) {
-      // Chasers, splitters, and shards pursue directly.
+    } else {
+      // Chasers, splitters, and shards hunt their target across the whole sector.
+      // Outside the target's detection range they fly slower but still close in.
       e.angle = Math.atan2(tdy, tdx);
-      e.vx += nx * e.thrust * stasisMult;
-      e.vy += ny * e.thrust * stasisMult;
+      const detectRange = (targetShip && targetShip.detectionRange) || 1000;
+      const pursuitMult = (tdist < detectRange) ? 1 : 0.55;
+      e.vx += nx * e.thrust * pursuitMult * stasisMult;
+      e.vy += ny * e.thrust * pursuitMult * stasisMult;
+
+      // Steer around planets that block the direct path so they never stall.
+      for (const p of planets) {
+        const toPx = p.x - e.x, toPy = p.y - e.y;
+        const toPd = Math.hypot(toPx, toPy) || 1;
+        const contact = p.radius + e.radius;
+        const avoidRange = contact + 120;
+        if (toPd > avoidRange) continue;
+        const ahead = (toPx * nx + toPy * ny) / toPd;
+        const side = (nx * toPy - ny * toPx) >= 0 ? -1 : 1;
+        if (ahead > 0.15) {
+          const avoid = (1 - toPd / avoidRange) * ahead * 2.2;
+          e.vx += (-ny * side) * e.thrust * avoid * stasisMult;
+          e.vy += (nx * side) * e.thrust * avoid * stasisMult;
+        }
+        // Planet gravity can pin a craft to the surface. Boost it free.
+        if (toPd < contact + 40) {
+          const escape = (1 - (toPd - contact) / 40) * 2.5;
+          e.vx -= (toPx / toPd) * e.thrust * escape * stasisMult;
+          e.vy -= (toPy / toPd) * e.thrust * escape * stasisMult;
+        }
+      }
     }
 
     // Separation
@@ -2807,12 +2921,12 @@ function update() {
   }
 
   // Camera(s) — in co-op each player gets their own half-width viewport
-  const viewW = coopMode ? canvas.width / 2 : canvas.width;
-  cam.x = Math.max(0, Math.min(WORLD_W - viewW, ship.x - viewW / 2));
-  cam.y = Math.max(0, Math.min(WORLD_H - canvas.height, ship.y - canvas.height / 2));
+  const camViewW = coopMode ? viewW / 2 : viewW;
+  cam.x = Math.max(0, Math.min(WORLD_W - camViewW, ship.x - camViewW / 2));
+  cam.y = Math.max(0, Math.min(WORLD_H - viewH, ship.y - viewH / 2));
   if (coopMode && ship2Active) {
-    cam2.x = Math.max(0, Math.min(WORLD_W - viewW, ship2.x - viewW / 2));
-    cam2.y = Math.max(0, Math.min(WORLD_H - canvas.height, ship2.y - canvas.height / 2));
+    cam2.x = Math.max(0, Math.min(WORLD_W - camViewW, ship2.x - camViewW / 2));
+    cam2.y = Math.max(0, Math.min(WORLD_H - viewH, ship2.y - viewH / 2));
   }
   // HUD
   hudScore.textContent = score;
@@ -2822,6 +2936,10 @@ function update() {
   hudPos.textContent = `${Math.floor(ship.x)} , ${Math.floor(ship.y)}`;
   hudWave.textContent = waveNumber;
   hudHostiles.textContent = enemies.length + waveSpawnQueue.length;
+  if (gameSettings.showRunTimer) {
+    const totalSec = Math.floor(runElapsedMs / 1000);
+    hudTimer.textContent = `${Math.floor(totalSec / 60)}:${String(totalSec % 60).padStart(2, '0')}`;
+  }
 
   const boss = enemies.find(e => e.isBoss);
   waveModifierEl.classList.toggle('boss-active', !!boss);
@@ -2873,6 +2991,22 @@ function showToast(msg) {
 // ══════════════════════════════════════════
 function openShop() { renderShop(); document.getElementById('shopTokenVault').textContent = `${userProfile.tokens} Tokens`; launcherScreen.classList.add('hidden'); shopScreen.classList.remove('hidden'); }
 function closeShop() { shopScreen.classList.add('hidden'); launcherScreen.classList.remove('hidden'); updateAchBadge(); }
+
+// Close the first open launcher menu. Returns true when one was closed.
+function closeOpenMenu() {
+  if (!settingsModal.classList.contains('hidden')) { settingsModal.classList.add('hidden'); return true; }
+  if (!achievementsModal.classList.contains('hidden')) { achievementsModal.classList.add('hidden'); updateAchBadge(); return true; }
+  if (!codexModal.classList.contains('hidden')) { codexModal.classList.add('hidden'); return true; }
+  if (!leaderboardModal.classList.contains('hidden')) { leaderboardModal.classList.add('hidden'); return true; }
+  if (!archiveModal.classList.contains('hidden')) { archiveModal.classList.add('hidden'); return true; }
+  if (!shopScreen.classList.contains('hidden')) { closeShop(); return true; }
+  return false;
+}
+
+// Click on the dark backdrop to close a menu.
+[settingsModal, achievementsModal, codexModal, leaderboardModal, archiveModal].forEach(modal => {
+  modal.addEventListener('mousedown', e => { if (e.target === modal) closeOpenMenu(); });
+});
 function refreshShopBalance() { document.getElementById('shopTokenVault').textContent = `${userProfile.tokens} Tokens`; }
 
 document.querySelectorAll('.shop-tab').forEach(tab => {
@@ -3078,10 +3212,20 @@ function equipHull(id) { userProfile.equippedHull = id; saveProfile(); renderCos
 // ══════════════════════════════════════════
 //  GAME LOOP
 // ══════════════════════════════════════════
+let fpsFrames = 0, fpsSince = 0;
 function loop(now) {
   if (!lastFrameTime) lastFrameTime = now;
   const frameTime = Math.min(now - lastFrameTime, MAX_FRAME_MS);
   lastFrameTime = now;
+
+  if (gameSettings.showFps) {
+    fpsFrames++;
+    if (!fpsSince) fpsSince = now;
+    else if (now - fpsSince >= 500) {
+      if (hudFps) hudFps.textContent = Math.round((fpsFrames * 1000) / (now - fpsSince));
+      fpsFrames = 0; fpsSince = now;
+    }
+  } else { fpsFrames = 0; fpsSince = 0; }
 
   if (!isPaused && !isChoosingUpgrade) {
     accumulator += frameTime;

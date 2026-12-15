@@ -21,9 +21,10 @@
             <select id="gameModeSelect">
               <option value="solo">Solo Flight</option>
               <option value="coop">Co-Op Split-Screen</option>
+              <option value="br">Battle Royale (Online)</option>
             </select>
           </div>
-          <div class="mode-select-col">
+          <div class="mode-select-col" id="runModeCol">
             <span class="mode-label">RUN MODE</span>
             <select id="runModeSelect">
               <option value="standard">Standard</option>
@@ -34,7 +35,32 @@
           </div>
         </div>
         <div id="run-mode-desc">Classic waves · upgrade every wave</div>
+
+        <!-- Battle Royale online setup -->
+        <div id="brSetup" class="hidden">
+          <div class="br-setup-title">ONLINE BATTLE ROYALE</div>
+          <div class="br-field-grid">
+            <label class="br-field">CALLSIGN
+              <input id="brNameInput" maxlength="12" autocomplete="off" spellcheck="false" value="PILOT" />
+            </label>
+            <label class="br-field">JOIN WITH CODE
+              <input id="brRoomInput" maxlength="8" autocomplete="off" spellcheck="false" placeholder="CODE" />
+            </label>
+          </div>
+          <div class="br-setup-actions">
+            <button class="btn btn-sm" id="brStartLobbyBtn">Start Lobby</button>
+            <button class="btn btn-sm" id="brJoinBtn">Join</button>
+            <button class="btn btn-sm hidden" id="brLeaveLobbyBtn">Leave</button>
+            <button class="btn btn-sm hidden" id="brStartBtn" disabled>Start Match</button>
+          </div>
+          <div id="brStatusLine">OFFLINE</div>
+          <div id="brRoomLine" class="hidden">ROOM <b id="brRoomCode">—</b> <button id="brCopyRoom" type="button">COPY CODE</button> <button id="brCopyLink" type="button">COPY LINK</button></div>
+          <div class="br-servers-wrap"><span class="br-servers-label">NETWORKS</span><div id="brServers" class="br-servers"></div></div>
+          <div id="brLobbyList"></div>
+          <div id="brLobbyHint" class="br-hint">Click Start Lobby to make a new room code. Friends type the code, or open your invite link. No setup needed.</div>
+        </div>
         <button class="btn btn-play" id="playBtn">Launch Game</button>
+        <p class="launcher-note">Keyboard required for flight controls</p>
         <button class="btn" id="settingsBtn">Settings</button>
         <button class="btn btn-shop" id="shopBtn">Star Shop</button>
         <button class="btn btn-achievements" id="achievementsBtn">Achievements</button>
@@ -128,9 +154,10 @@
 
   <!-- ── SETTINGS ── -->
   <div id="settings-modal" class="hidden">
-    <div class="modal-content">
+    <div class="modal-content settings-content">
       <h2>Configuration</h2>
 
+      <div class="settings-scroll">
       <div class="setting-row">
         <label>
           <span class="setting-label">SHIP THRUST</span>
@@ -151,24 +178,6 @@
 
       <div class="setting-row">
         <label>
-          <span class="setting-label">MAP SIZE</span>
-          <span class="setting-desc">Size of the playable area (width × height in pixels)</span>
-        </label>
-        <input type="range" id="mapSizeSlider" min="3000" max="10000" step="500" value="5000">
-        <span class="value-display" id="mapSizeValue">5000</span>
-      </div>
-
-      <div class="setting-row">
-        <label>
-          <span class="setting-label">NUMBER OF PLANETS</span>
-          <span class="setting-desc">Total obstacles scattered across the map</span>
-        </label>
-        <input type="range" id="planetsSlider" min="20" max="75" step="5" value="40">
-        <span class="value-display" id="planetsValue">40</span>
-      </div>
-
-      <div class="setting-row">
-        <label>
           <span class="setting-label">SCREEN SHAKE</span>
           <span class="setting-desc">Visual impact feedback during collisions and shots</span>
         </label>
@@ -181,6 +190,15 @@
           <span class="setting-desc">Shots, hits, pickups, and alerts (no audio files)</span>
         </label>
         <input type="checkbox" id="soundToggle" checked>
+      </div>
+
+      <div class="setting-row">
+        <label>
+          <span class="setting-label">SOUND VOLUME</span>
+          <span class="setting-desc">Loudness of sound effects</span>
+        </label>
+        <input type="range" id="soundVolumeSlider" min="0" max="100" step="5" value="100">
+        <span class="value-display" id="soundVolumeValue">100</span>
       </div>
 
       <div class="setting-row">
@@ -199,12 +217,45 @@
         <input type="checkbox" id="reducedFlashToggle">
       </div>
 
+      <div class="setting-row">
+        <label>
+          <span class="setting-label">SHOW FPS COUNTER</span>
+          <span class="setting-desc">Shows the frame rate in the HUD during a run</span>
+        </label>
+        <input type="checkbox" id="fpsToggle">
+      </div>
+
+      <div class="setting-row">
+        <label>
+          <span class="setting-label">SHOW RUN TIMER</span>
+          <span class="setting-desc">Shows how long the current run has lasted</span>
+        </label>
+        <input type="checkbox" id="runTimerToggle">
+      </div>
+
+      <div class="setting-row">
+        <label>
+          <span class="setting-label">SHOW CONTROL HINTS</span>
+          <span class="setting-desc">Shows the key hint list at the bottom of the screen</span>
+        </label>
+        <input type="checkbox" id="controlHintsToggle" checked>
+      </div>
+
+      <div class="setting-row">
+        <label>
+          <span class="setting-label">PAUSE ON FOCUS LOSS</span>
+          <span class="setting-desc">Pauses a live run when the window loses focus</span>
+        </label>
+        <input type="checkbox" id="pauseOnBlurToggle" checked>
+      </div>
+
       <div class="setting-row" style="flex-direction:column;align-items:flex-start;border-top:1px solid rgba(0,255,255,0.15);padding-top:18px;">
         <span class="setting-label" style="margin-bottom:12px;">CONTROL BINDINGS <span style="font-weight:normal;color:rgba(0,255,255,0.4);font-size:9px;">— shown for the mode selected on the launcher</span></span>
         <div id="controls-config" style="width:100%;"></div>
       </div>
+      </div>
 
-      <div class="modal-actions">
+      <div class="modal-actions settings-actions">
         <button class="btn btn-sm" id="closeSettingsBtn">Close</button>
       </div>
     </div>
@@ -371,14 +422,19 @@
 
   <!-- ── HUD ── -->
   <div id="hud" class="hidden">
-    <div class="hud-block"><span class="hud-label">SCORE</span><span class="hud-value" id="score">0</span></div>
-    <div class="hud-block"><span class="hud-label">WAVE</span><span class="hud-value" id="wave">1</span></div>
+    <div class="hud-block"><span class="hud-label" id="hud-score-label">SCORE</span><span class="hud-value" id="score">0</span></div>
+    <div class="hud-block br-hide"><span class="hud-label">WAVE</span><span class="hud-value" id="wave">1</span></div>
     <div class="hud-block"><span class="hud-label">MODE</span><span class="hud-value" id="hud-mode" style="font-size:12px;letter-spacing:0.12em;">STANDARD</span></div>
-    <div class="hud-block"><span class="hud-label">HOSTILES</span><span class="hud-value" id="hostiles">0</span></div>
-    <div class="hud-block"><span class="hud-label">LIVES</span><span class="hud-value" id="lives" style="color:#ff5555;text-shadow:0 0 10px #ff5555">3</span></div>
+    <div class="hud-block br-hide"><span class="hud-label">HOSTILES</span><span class="hud-value" id="hostiles">0</span></div>
+    <div class="hud-block br-hide"><span class="hud-label">LIVES</span><span class="hud-value" id="lives" style="color:#ff5555;text-shadow:0 0 10px #ff5555">3</span></div>
+    <div class="hud-block br-only"><span class="hud-label">HULL</span><span class="hud-value" id="brHullHud">120</span></div>
+    <div class="hud-block br-only"><span class="hud-label">ALIVE</span><span class="hud-value" id="brAliveHud">1</span></div>
+    <div class="hud-block br-only"><span class="hud-label">ZONE</span><span class="hud-value" id="brZoneHud">SYNC</span></div>
     <div class="hud-block"><span class="hud-label">VELOCITY</span><span class="hud-value" id="vel">0.0</span></div>
     <div class="hud-block"><span class="hud-label">POSITION</span><span class="hud-value" id="pos">1000 , 1000</span></div>
     <div class="hud-block"><span class="hud-label">WEAPON</span><span class="hud-value magenta" id="weaponLabel">RAILGUN</span></div>
+    <div class="hud-block hidden" id="timer-block"><span class="hud-label">TIME</span><span class="hud-value" id="hud-timer">0:00</span></div>
+    <div class="hud-block hidden" id="fps-block"><span class="hud-label">FPS</span><span class="hud-value" id="hud-fps">60</span></div>
   </div>
 
   <!-- Contracts tracker -->
@@ -417,6 +473,44 @@
 
   <div id="shop-toast"></div>
 
+  <!-- Battle Royale in-match extras -->
+  <div id="brHudExtra" class="hidden">
+    <button id="brLeaveBtn" type="button">LEAVE MATCH</button>
+  </div>
+  <div id="brZoneWarning" class="hidden">OUTSIDE THE ZONE — HULL DRAINING</div>
+
+  <div id="brCountdown" class="hidden">
+    <div class="br-countdown-kicker">BATTLE ROYALE</div>
+    <div id="brCountdownNum">5</div>
+    <div id="brCountdownSub">LAST SHIP FLYING WINS</div>
+  </div>
+
+  <!-- Battle Royale results -->
+  <div id="brResults" class="hidden">
+    <div class="modal-content br-results-content">
+      <h2 id="brResultTitle">VICTORY</h2>
+      <div id="brResultSub" class="br-result-sub"></div>
+      <div id="brResultStats" class="br-result-stats"></div>
+      <div id="brResultBoard" class="br-result-board"></div>
+      <div class="modal-actions">
+        <button class="btn btn-sm" id="brResultLobbyBtn">Back to Lobby</button>
+        <button class="btn btn-sm" id="brResultLeaveBtn">Leave Room</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Battle Royale leave confirmation -->
+  <div id="brExitModal" class="hidden">
+    <div class="modal-content pause-content">
+      <h2>Leave Match?</h2>
+      <p class="pause-copy">Your ship counts as destroyed. The other players continue.</p>
+      <div class="pause-actions">
+        <button class="btn btn-sm" id="brExitStayBtn">Stay</button>
+        <button class="btn btn-sm" id="brExitLeaveBtn">Leave Match</button>
+      </div>
+    </div>
+  </div>
+
   <!-- Achievement unlock popup -->
   <div id="ach-popup">
     <span class="ach-pop-icon" id="ach-pop-icon">🏆</span>
@@ -427,8 +521,10 @@
     </div>
   </div>
 
+  <script src="mqtt-lite.js"></script>
   <script src="data.js"></script>
   <script src="render.js"></script>
+  <script src="br.js"></script>
   <script src="game.js"></script>
 </body>
 </html>
